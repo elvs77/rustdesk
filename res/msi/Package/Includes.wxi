@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
 	<!-- elvs: name shown in Apps & Features, start menu and on the desktop; internal names keep $(var.Product) -->
@@ -6,5 +6,7 @@
 
 	<!--$PreVarsStart$-->
 	<!--$PreVarsEnd$-->
+	<!-- elvs (16.2.5): one ProductCode for both languages; the workflow sets a fresh GUID per build -->
+	<?define ElvsProductCode="*" ?>
 
 </Include>

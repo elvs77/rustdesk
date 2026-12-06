@@ -299,10 +299,52 @@ jobs:
         run: |
           pushd ./res/msi
           python preprocess.py --arp -d ../../rustdesk --manufacturer "elvs IT-Service Consulting"
+          # elvs (16.2.5): both languages must share one ProductCode for the language transform
+          $pc = "{" + [guid]::NewGuid().ToString().ToUpper() + "}"
+          (Get-Content ./Package/Includes.wxi -Raw) -replace 'ElvsProductCode="\*"', "ElvsProductCode=""$pc""" | Set-Content ./Package/Includes.wxi -Encoding utf8
+          Select-String -Path ./Package/Includes.wxi -Pattern ElvsProductCode
           nuget restore msi.sln
           msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
-          $msi = Get-ChildItem ./Package/bin/*/Release/*/Package.msi | Select-Object -First 1
-          mv $msi.FullName ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
+          Get-ChildItem ./Package/bin -Recurse -Filter Package.msi | ForEach-Object { $_.FullName }
+          $en = (Get-ChildItem ./Package/bin -Recurse -Filter Package.msi | Where-Object { $_.FullName -match 'en-US' } | Select-Object -First 1).FullName
+          $de = (Get-ChildItem ./Package/bin -Recurse -Filter Package.msi | Where-Object { $_.FullName -match 'de-DE' } | Select-Object -First 1).FullName
+          if (-not $en -or -not $de) { throw "en-US or de-DE Package.msi missing" }
+          # elvs (16.2.5): one MSI for both languages. English is the base; the German
+          # differences go in as an embedded language transform named 1031, and the
+          # summary template lists 1033,1031, so Windows Installer applies German by itself
+          # on a German Windows (same technique as WiSubStg.vbs / WiLangId.vbs).
+          $out = Join-Path (Get-Location) "multi.msi"
+          Copy-Item $en $out -Force
+          $mst = Join-Path (Get-Location) "1031.mst"
+          $wi = New-Object -ComObject WindowsInstaller.Installer
+          function Call($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
+          function GetP($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
+          function SetP($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::SetProperty, $null, $o, $a) }
+          $dbBase = Call $wi "OpenDatabase" @($out, 0)
+          $dbDe = Call $wi "OpenDatabase" @($de, 0)
+          [void](Call $dbDe "GenerateTransform" @($dbBase, $mst))
+          [void](Call $dbDe "CreateTransformSummaryInfo" @($dbBase, $mst, 0, 0))
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($dbDe)
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($dbBase)
+          $db = Call $wi "OpenDatabase" @($out, 1)
+          $view = Call $db "OpenView" @('SELECT `Name`,`Data` FROM _Storages')
+          $rec = Call $wi "CreateRecord" @(2)
+          SetP $rec "StringData" @(1, "1031")
+          [void](Call $rec "SetStream" @(2, $mst))
+          [void](Call $view "Execute" @())
+          [void](Call $view "Modify" @(3, $rec))
+          [void](Call $view "Close" @())
+          $si = GetP $db "SummaryInformation" @(1)
+          $tpl = GetP $si "Property" @(7)
+          Write-Output "Template before: $tpl"
+          SetP $si "Property" @(7, "x64;1033,1031")
+          [void](Call $si "Persist" @())
+          [void](Call $db "Commit" @())
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
+          $chk = Call $wi "OpenDatabase" @($out, 0)
+          $chkSi = GetP $chk "SummaryInformation" @(0)
+          Write-Output ("Template after: " + (GetP $chkSi "Property" @(7)))
+          mv $out ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
           # elvs (16.1): same MSI once more with the version in the file name
           Copy-Item ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi ../../SignOutput/elvs-it-support-${{ env.ELVS_VERSION }}.msi
           sha256sum ../../SignOutput/elvs-fernwartung-*

@@ -4,8 +4,8 @@
     </IncludeSearchPaths>
     <Configurations>Release</Configurations>
     <Platforms>x64;ARM64</Platforms>
-    <!-- elvs: Setup auf Deutsch (Kunden ohne Englisch) -->
-    <Cultures>de-DE</Cultures>
+    <!-- elvs (16.2.5): English base + German; the workflow embeds German as a language transform, Windows picks by its UI language -->
+    <Cultures>en-US;de-DE</Cultures>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Includes.wxi" />
