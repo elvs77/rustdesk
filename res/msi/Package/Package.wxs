@@ -34,9 +34,12 @@
 
 		<InstallUISequence>
 			<!-- elvs (Build 12): kein Abbruch mehr, wenn eine EXE-Installation da ist - sie wird stattdessen entfernt (ElvsRemoveOldInstalls) -->
+			<Custom Action="ElvsFindForeignMsi" After="FindRelatedProducts" Condition="NOT Installed AND NOT REMOVE" />
 		</InstallUISequence>
 
 		<InstallExecuteSequence>
+			<!-- elvs (16.2.5): fremde MSI-Clients (z. B. offizielles RustDesk-MSI, alter Pro-Client) mit entfernen -->
+			<Custom Action="ElvsFindForeignMsi" After="FindRelatedProducts" Condition="NOT Installed AND NOT REMOVE" />
 			<!-- elvs (Build 12): alte Clients (EXE-Installationen von RustDesk/elvs, verwaiste Eintraege) vor dem Kopieren der Dateien entfernen -->
 			<!-- elvs (Build 13): erst NACH RemoveExistingProducts - davor im Skript fuehrt bei einem Upgrade zu Fehler 2613 -->
 			<Custom Action="ElvsRemoveOldInstalls" After="RemoveExistingProducts" Condition="NOT Installed AND NOT REMOVE" />
@@ -53,6 +56,12 @@
 		<!-- elvs (16.1): AllowDowngrades ersetzt auch dieselbe Version (z. B. Test-Build erneut) - MSI vergleicht nur 3 Stellen,
 		     deshalb hat 16.1 jetzt die MSI-Version 16.1.0 statt 1.5.1.x (sonst lagen zwei Versionen nebeneinander) -->
 		<MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
+
+		<!-- elvs (16.2.5): eigene, sonst unbenutzte UpgradeCode. ElvsFindForeignMsi schreibt fremde
+		     Fernwartungs-MSIs in ELVSFOREIGNPRODUCTS, RemoveExistingProducts entfernt sie dann. -->
+		<Upgrade Id="{6F1C2E7A-9B3D-4E5F-A1C2-E1A5F0E1D4C6}">
+			<UpgradeVersion Property="ELVSFOREIGNPRODUCTS" Minimum="0.0.0" IncludeMinimum="yes" OnlyDetect="no" IgnoreRemoveFailure="yes" />
+		</Upgrade>
 
 		<Feature Id="App" Level="1" AllowAdvertise="no" Display="expand" Title="!(loc.F_App)" Description="!(loc.F_App_Desc)" AllowAbsent="no">
 			<ComponentGroupRef Id="Components" />

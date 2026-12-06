@@ -1,4 +1,4 @@
-// CustomAction.cpp : Defines the entry point for the custom action.
+﻿// CustomAction.cpp : Defines the entry point for the custom action.
 #include "pch.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1568,6 +1568,62 @@ UINT __stdcall ElvsRemoveOldInstalls(__in MSIHANDLE hInstall)
     // elvs (16.1): ID behalten (nachdem alte Dienste beendet sind, vor dem Start des neuen Dienstes)
     ElvsKeepRustDeskId();
 
+LExit:
+    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+    return WcaFinalize(er);
+}
+
+
+// ===================== elvs (16.2.5): fremde MSI-Installationen mit entfernen =====================
+// Andere MSI-Pakete (offizielles RustDesk-MSI, alter Pro-Client usw.) lassen sich waehrend
+// unserer Installation nicht per msiexec entfernen. Windows Installer kann sie aber selbst in
+// derselben Installation entfernen: RemoveExistingProducts deinstalliert alle ProductCodes,
+// die in der Aktions-Eigenschaft einer Upgrade-Zeile stehen. Package.wxs hat dafuer eine
+// Upgrade-Zeile mit eigener (sonst unbenutzter) UpgradeCode und der Eigenschaft
+// ELVSFOREIGNPRODUCTS; hier tragen wir die gefundenen fremden Clients dort ein. Das passiert
+// direkt nach FindRelatedProducts, RemoveExistingProducts laeuft frueh (afterInstallInitialize),
+// also bevor unsere Dateien kopiert werden. Fehler beim Entfernen werden ignoriert
+// (IgnoreRemoveFailure), damit ein kaputtes Alt-Paket die neue Installation nicht verhindert.
+UINT __stdcall ElvsFindForeignMsi(__in MSIHANDLE hInstall)
+{
+    HRESULT hr = S_OK;
+    DWORD er = ERROR_SUCCESS;
+    hr = WcaInitialize(hInstall, "ElvsFindForeignMsi");
+    ExitOnFailure(hr, "Failed to initialize");
+    {
+        wchar_t self[64] = { 0 };
+        DWORD cch = 64;
+        MsiGetPropertyW(hInstall, L"ProductCode", self, &cch);
+        wchar_t known[4096] = { 0 };
+        cch = 2048;
+        MsiGetPropertyW(hInstall, L"WIX_UPGRADE_DETECTED", known, &cch);
+        wchar_t known2[2048] = { 0 };
+        cch = 2048;
+        MsiGetPropertyW(hInstall, L"WIX_DOWNGRADE_DETECTED", known2, &cch);
+        StringCchCatW(known, 4096, L";");
+        StringCchCatW(known, 4096, known2);
+
+        wchar_t list[4096] = { 0 };
+        cch = 4096;
+        MsiGetPropertyW(hInstall, L"ELVSFOREIGNPRODUCTS", list, &cch);
+
+        wchar_t code[39];
+        for (DWORD i = 0; MsiEnumProductsW(i, code) == ERROR_SUCCESS; i++) {
+            if (_wcsicmp(code, self) == 0) continue;
+            if (StrStrIW(known, code) || StrStrIW(list, code)) continue;
+            wchar_t name[512] = { 0 }, pub[512] = { 0 };
+            DWORD n1 = 512, n2 = 512;
+            MsiGetProductInfoW(code, INSTALLPROPERTY_INSTALLEDPRODUCTNAME, name, &n1);
+            MsiGetProductInfoW(code, INSTALLPROPERTY_PUBLISHER, pub, &n2);
+            if (!ElvsIsRemoteClient(name, pub)) continue;
+            WcaLog(LOGMSG_STANDARD, "elvs: fremde MSI-Installation \"%ls\" (%ls, %ls) wird mit entfernt", name, pub, code);
+            if (list[0]) StringCchCatW(list, 4096, L";");
+            StringCchCatW(list, 4096, code);
+        }
+        if (list[0]) {
+            MsiSetPropertyW(hInstall, L"ELVSFOREIGNPRODUCTS", list);
+        }
+    }
 LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     return WcaFinalize(er);

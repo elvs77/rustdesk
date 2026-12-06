@@ -16,3 +16,4 @@ EXPORTS
     UninstallPrinter
     SetPrinterInstallDefault
     ElvsRemoveOldInstalls
+    ElvsFindForeignMsi
