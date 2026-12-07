@@ -325,6 +325,9 @@ jobs:
           mv $out ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
           # elvs (16.1): same MSI once more with the version in the file name
           Copy-Item ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi ../../SignOutput/elvs-it-support-${{ env.ELVS_VERSION }}.msi
+          # elvs (16.2.8): pure English MSI as a separate download (fixed link + versioned)
+          Copy-Item $en ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}-en.msi
+          Copy-Item $en ../../SignOutput/elvs-it-support-${{ env.ELVS_VERSION }}-en.msi
           sha256sum ../../SignOutput/elvs-fernwartung-*
 
       - name: Upload Windows installers
