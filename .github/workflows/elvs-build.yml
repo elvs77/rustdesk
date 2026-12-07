@@ -315,29 +315,11 @@ jobs:
           # on a German Windows (same technique as WiSubStg.vbs / WiLangId.vbs).
           $out = Join-Path (Get-Location) "multi.msi"
           Copy-Item $en $out -Force
-          # Windows SDK tools, any architecture; if missing or failing, ship the German MSI
-          $multi = $false
-          $tran = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits" -Recurse -Filter MsiTran.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
-          # 16.2.7: the embedded 1031 transform fails on German Windows (error 1624), ship German only for now
-          $tran = $null
-          if ($tran) {
-            $bin = $tran.DirectoryName
-            Write-Output "SDK tools: $bin"
-            if ((Test-Path "$bin\MsiDb.exe") -and (Test-Path "$bin\MsiInfo.exe")) {
-              & "$bin\MsiTran.exe" -g $out $de 1031
-              if (Test-Path 1031) {
-                & "$bin\MsiDb.exe" -d $out -r 1031
-                if ($LASTEXITCODE -eq 0) {
-                  & "$bin\MsiInfo.exe" $out -p "x64;1033,1031"
-                  if ($LASTEXITCODE -eq 0) { $multi = $true }
-                }
-              }
-            }
-          }
-          if ($multi) {
-            & "$bin\MsiInfo.exe" $out | Select-String -Pattern "Template"
-          } else {
-            Write-Output "::warning::Language transform not possible, shipping German MSI only"
+          # 16.2.8: transform and substorage via msi.dll (MsiDb.exe had added no storage -> error 1624)
+          try {
+            & ./ElvsLangTransform.ps1 -Base $out -German $de -Template "x64;1033,1031"
+          } catch {
+            Write-Output "::warning::Language transform not possible ($_), shipping German MSI only"
             Copy-Item $de $out -Force
           }
           mv $out ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
