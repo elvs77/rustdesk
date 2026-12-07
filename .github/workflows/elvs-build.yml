@@ -315,19 +315,29 @@ jobs:
           # on a German Windows (same technique as WiSubStg.vbs / WiLangId.vbs).
           $out = Join-Path (Get-Location) "multi.msi"
           Copy-Item $en $out -Force
-          # Windows SDK tools (COM via PowerShell failed with DISP_E_TYPEMISMATCH)
-          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter MsiInfo.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $sdk) { throw "Windows SDK MSI tools not found" }
-          $bin = $sdk.DirectoryName
-          Write-Output "SDK tools: $bin"
-          # transform file named exactly 1031 (the storage name Windows looks for)
-          & "$bin\MsiTran.exe" -g $out $de 1031
-          if (-not (Test-Path 1031)) { throw "MsiTran did not create the transform" }
-          & "$bin\MsiDb.exe" -d $out -r 1031
-          if ($LASTEXITCODE -ne 0) { throw "MsiDb failed: $LASTEXITCODE" }
-          & "$bin\MsiInfo.exe" $out -p "x64;1033,1031"
-          if ($LASTEXITCODE -ne 0) { throw "MsiInfo failed: $LASTEXITCODE" }
-          & "$bin\MsiInfo.exe" $out | Select-String -Pattern "Template"
+          # Windows SDK tools, any architecture; if missing or failing, ship the German MSI
+          $multi = $false
+          $tran = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits" -Recurse -Filter MsiTran.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if ($tran) {
+            $bin = $tran.DirectoryName
+            Write-Output "SDK tools: $bin"
+            if ((Test-Path "$bin\MsiDb.exe") -and (Test-Path "$bin\MsiInfo.exe")) {
+              & "$bin\MsiTran.exe" -g $out $de 1031
+              if (Test-Path 1031) {
+                & "$bin\MsiDb.exe" -d $out -r 1031
+                if ($LASTEXITCODE -eq 0) {
+                  & "$bin\MsiInfo.exe" $out -p "x64;1033,1031"
+                  if ($LASTEXITCODE -eq 0) { $multi = $true }
+                }
+              }
+            }
+          }
+          if ($multi) {
+            & "$bin\MsiInfo.exe" $out | Select-String -Pattern "Template"
+          } else {
+            Write-Output "::warning::Language transform not possible, shipping German MSI only"
+            Copy-Item $de $out -Force
+          }
           mv $out ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
           # elvs (16.1): same MSI once more with the version in the file name
           Copy-Item ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi ../../SignOutput/elvs-it-support-${{ env.ELVS_VERSION }}.msi
