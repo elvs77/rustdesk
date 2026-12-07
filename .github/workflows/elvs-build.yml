@@ -315,36 +315,19 @@ jobs:
           # on a German Windows (same technique as WiSubStg.vbs / WiLangId.vbs).
           $out = Join-Path (Get-Location) "multi.msi"
           Copy-Item $en $out -Force
-          $mst = Join-Path (Get-Location) "1031.mst"
-          $wi = New-Object -ComObject WindowsInstaller.Installer
-          function Call($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) }
-          function GetP($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::GetProperty, $null, $o, $a) }
-          function SetP($o, $m, $a) { $o.GetType().InvokeMember($m, [Reflection.BindingFlags]::SetProperty, $null, $o, $a) }
-          $dbBase = Call $wi "OpenDatabase" @($out, 0)
-          $dbDe = Call $wi "OpenDatabase" @($de, 0)
-          [void](Call $dbDe "GenerateTransform" @($dbBase, $mst))
-          [void](Call $dbDe "CreateTransformSummaryInfo" @($dbBase, $mst, 0, 0))
-          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($dbDe)
-          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($dbBase)
-          $db = Call $wi "OpenDatabase" @($out, 1)
-          $view = Call $db "OpenView" @('SELECT `Name`,`Data` FROM _Storages')
-          $rec = Call $wi "CreateRecord" @(2)
-          SetP $rec "StringData" @(1, "1031")
-          [void](Call $rec "SetStream" @(2, $mst))
-          [void](Call $view "Execute" @())
-          [void](Call $view "Modify" @(3, $rec))
-          [void](Call $view "Close" @())
-          [void](Call $db "Commit" @())
-          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
-          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
-          [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-          # Template (summary property 7) with MsiInfo.exe from the Windows SDK
-          $msiinfo = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter MsiInfo.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $msiinfo) { throw "MsiInfo.exe not found" }
-          Write-Output "MsiInfo: $($msiinfo.FullName)"
-          & $msiinfo.FullName $out -p "x64;1033,1031"
+          # Windows SDK tools (COM via PowerShell failed with DISP_E_TYPEMISMATCH)
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter MsiInfo.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $sdk) { throw "Windows SDK MSI tools not found" }
+          $bin = $sdk.DirectoryName
+          Write-Output "SDK tools: $bin"
+          # transform file named exactly 1031 (the storage name Windows looks for)
+          & "$bin\MsiTran.exe" -g $out $de 1031
+          if (-not (Test-Path 1031)) { throw "MsiTran did not create the transform" }
+          & "$bin\MsiDb.exe" -d $out -r 1031
+          if ($LASTEXITCODE -ne 0) { throw "MsiDb failed: $LASTEXITCODE" }
+          & "$bin\MsiInfo.exe" $out -p "x64;1033,1031"
           if ($LASTEXITCODE -ne 0) { throw "MsiInfo failed: $LASTEXITCODE" }
-          & $msiinfo.FullName $out | Select-String -Pattern "Template"
+          & "$bin\MsiInfo.exe" $out | Select-String -Pattern "Template"
           mv $out ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi
           # elvs (16.1): same MSI once more with the version in the file name
           Copy-Item ../../SignOutput/elvs-fernwartung-${{ env.ELVS_ARCH }}.msi ../../SignOutput/elvs-it-support-${{ env.ELVS_VERSION }}.msi
