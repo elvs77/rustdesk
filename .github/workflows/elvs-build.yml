@@ -318,6 +318,8 @@ jobs:
           # Windows SDK tools, any architecture; if missing or failing, ship the German MSI
           $multi = $false
           $tran = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits" -Recurse -Filter MsiTran.exe -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          # 16.2.7: the embedded 1031 transform fails on German Windows (error 1624), ship German only for now
+          $tran = $null
           if ($tran) {
             $bin = $tran.DirectoryName
             Write-Output "SDK tools: $bin"
