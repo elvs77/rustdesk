@@ -3794,6 +3794,8 @@ impl LoginConfigHandler {
         } else {
             (my_id, self.id.clone())
         };
+        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+        crate::elvs_tech::request_remote_grant(&pure_id, &my_id, self.session_id);
         let mut avatar = get_builtin_option(keys::OPTION_AVATAR);
         if avatar.is_empty() {
             avatar = serde_json::from_str::<serde_json::Value>(&LocalConfig::get_option(

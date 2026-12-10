@@ -42,6 +42,8 @@ FEHLER_FENSTER = 600
 
 LOCK = threading.Lock()
 FEHLER = {}  # ip -> [zeitpunkte]
+FERN_GUELTIG = 120                   # Fernfreigabe: so lange darf der Kunden-Client nachfragen
+FERN = {}  # (ziel, von, sitzung) -> {"techniker", "bis"}
 
 
 # --- Speicher -------------------------------------------------------------------------------
@@ -210,7 +212,54 @@ def entfernen(daten, ip):
         return 200, {"ok": True, "entfernt": len(treffer)}
 
 
-AKTIONEN = {"freischalten": freischalten, "pruefen": pruefen, "liste": liste, "entfernen": entfernen}
+def _fern_aufraeumen(jetzt):
+    for k in [k for k, v in FERN.items() if v["bis"] < jetzt]:
+        del FERN[k]
+
+
+def _fern_protokoll(zeile):
+    try:
+        with open(_pfad("fernfreigaben.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + zeile + "\n")
+    except OSError:
+        pass
+
+
+def fernfreigabe(daten, ip):
+    """Techniker-Client (freigeschaltet) meldet eine neue Verbindung an."""
+    jetzt = int(time.time())
+    ziel, von, sitzung = text(daten.get("ziel"), 60), text(daten.get("von"), 120), text(daten.get("sitzung"), 64)
+    if not ziel or not von or len(sitzung) != 64:
+        return 400, {"ok": False, "fehler": "Angaben fehlen."}
+    with LOCK:
+        geraete, h, g, geaendert = _eintrag(daten, jetzt)
+        if not g:
+            if geaendert:
+                speichern("geraete.json", geraete)
+            return 403, {"ok": False, "fehler": "Freischaltung nicht mehr gueltig."}
+        g["zuletzt"] = jetzt
+        speichern("geraete.json", geraete)
+        _fern_aufraeumen(jetzt)
+        FERN[(ziel, von, sitzung)] = {"techniker": g["techniker"], "bis": jetzt + FERN_GUELTIG}
+    _fern_protokoll("angefordert von %s (%s, %s) fuer %s" % (g["techniker"], g["name"], von, ziel))
+    return 200, {"ok": True}
+
+
+def einlass(daten, ip):
+    """Kunden-Client fragt vor dem Akzeptieren-Dialog nach. Jede Freigabe gilt nur einmal."""
+    jetzt = int(time.time())
+    schluessel = (text(daten.get("ziel"), 60), text(daten.get("von"), 120), text(daten.get("sitzung"), 64))
+    with LOCK:
+        _fern_aufraeumen(jetzt)
+        f = FERN.pop(schluessel, None)
+    if not f:
+        return 200, {"ok": False}
+    _fern_protokoll("Einlass fuer %s bei %s (%s)" % (schluessel[1], schluessel[0], f["techniker"]))
+    return 200, {"ok": True, "techniker": f["techniker"]}
+
+
+AKTIONEN = {"freischalten": freischalten, "pruefen": pruefen, "liste": liste, "entfernen": entfernen,
+            "fernfreigabe": fernfreigabe, "einlass": einlass}
 
 
 class Handler(BaseHTTPRequestHandler):

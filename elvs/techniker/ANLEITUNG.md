@@ -46,3 +46,24 @@ dem Server liegt davon nur ein SHA-256-Hash.
 zurückkopieren, `nginx -t && systemctl reload nginx`. Ohne Prüfstelle lässt sich der Client nicht
 freischalten (Kundenansicht bleibt); bereits dauerhaft freigeschaltete Rechner bleiben frei, solange
 der Server nicht antwortet.
+
+## Fernfreigabe (ab 16.3)
+
+Für Wartungen, bei denen niemand am Kunden-Rechner sitzt (z. B. Stoll freitags nach Ladenschluss).
+
+- Ist der Techniker-Modus auf dem Techniker-Rechner freigeschaltet, meldet der Client jede neue
+  Verbindung an der Prüfstelle an (`fernfreigabe`: Ziel-ID, eigene ID, Hash der Sitzungs-ID).
+- Der Kunden-Client fragt vor dem „Akzeptieren“-Fenster bei der Prüfstelle nach (`einlass`).
+  Passt alles, lässt er die Verbindung ohne Klick herein. Jede Freigabe gilt nur einmal und nur
+  2 Minuten. Die Sitzungs-ID kennen nur die beiden Clients (verschlüsselte Verbindung).
+- Der Kunde sieht das Verbindungsfenster trotzdem und kann mit „Trennen“ beenden.
+- Ohne freigeschalteten Techniker-Modus bleibt alles wie bisher (Kunde muss akzeptieren).
+- Protokoll auf dem Server: `/srv/rustdesk/techniker/daten/fernfreigaben.log`.
+
+Voraussetzung: Kunden-Client ab 16.3 und die neue `elvs-techniker.py` auf ovhvm25.
+
+Server aktualisieren (als root auf ovhvm25):
+
+    install -m 0755 /root/techniker/elvs-techniker.py /srv/rustdesk/techniker/elvs-techniker.py
+    systemctl restart elvs-techniker
+    systemctl status elvs-techniker --no-pager

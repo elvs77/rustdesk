@@ -3072,6 +3072,19 @@ impl Connection {
                 self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
                 return true;
             }
+            // elvs (16.3): the unlocked technician registered this session at the own server.
+            if self.lr.union.is_none() && super::elvs_remote::check(&lr.my_id, lr.session_id).await {
+                log::info!("elvs: Fernfreigabe für {} vom Server bestätigt", lr.my_id);
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
+                if !self.send_logon_response_and_keep_alive().await {
+                    return false;
+                }
+                if self.authorized {
+                    super::elvs_grant::remember(&lr.my_id, lr.session_id);
+                }
+                self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
+                return true;
+            }
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {

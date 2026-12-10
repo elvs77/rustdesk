@@ -335,3 +335,35 @@ pub fn set_common(key: &str, value: &str) -> bool {
     }
     true
 }
+
+/// elvs (16.3): hash of the session id the controller picked for this window. The customer
+/// receives the same session id over the encrypted connection and asks the server with it.
+fn remote_grant_session(session_id: u64) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"elvs-fernfreigabe\0");
+    h.update(session_id.to_le_bytes());
+    hex::encode(h.finalize())
+}
+
+/// elvs (16.3): an unlocked technician asks the server to let this connection in without a
+/// click on the customer side (needed when nobody sits at the computer, e.g. evening maintenance).
+pub fn request_remote_grant(target: &str, my_id: &str, session_id: u64) {
+    let token = token();
+    if token.is_empty() || !is_active() {
+        return;
+    }
+    let body = serde_json::json!({
+        "token": token,
+        "ziel": target,
+        "von": my_id,
+        "sitzung": remote_grant_session(session_id),
+    });
+    std::thread::spawn(move || match request("fernfreigabe", body) {
+        Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
+            log::info!("elvs: Fernfreigabe angefordert");
+        }
+        Ok(v) => log::info!("elvs: Fernfreigabe abgelehnt: {}", answer_error(&v)),
+        Err(e) => log::warn!("elvs: Fernfreigabe nicht angefordert: {}", e),
+    });
+}
