@@ -3825,6 +3825,10 @@ impl LoginConfigHandler {
                     })
                     .unwrap_or_default();
         }
+        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+        if let Some(name) = crate::elvs_tech::display_name() {
+            display_name = name;
+        }
         if display_name.is_empty() {
             display_name = crate::username();
         }

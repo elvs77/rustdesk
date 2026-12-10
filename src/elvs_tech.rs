@@ -367,3 +367,20 @@ pub fn request_remote_grant(target: &str, my_id: &str, session_id: u64) {
         Err(e) => log::warn!("elvs: Fernfreigabe nicht angefordert: {}", e),
     });
 }
+
+/// elvs (16.3.1): name the customer sees in the connection window while this computer is in
+/// technician mode, instead of the Windows user name.
+pub fn display_name() -> Option<String> {
+    if token().is_empty() || !is_active() {
+        return None;
+    }
+    let shown = LocalConfig::get_option("elvs-tech-anzeige");
+    if !shown.trim().is_empty() {
+        return Some(shown.trim().to_owned());
+    }
+    match LocalConfig::get_option(OPT_TECH).trim() {
+        "" => None,
+        "Elvis" => Some("Elvis Hrsto".to_owned()),
+        other => Some(other.to_owned()),
+    }
+}

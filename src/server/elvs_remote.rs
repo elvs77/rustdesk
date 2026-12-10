@@ -30,12 +30,26 @@ fn session_hash(session_id: u64) -> String {
 }
 
 async fn ask_once(body: &str) -> bool {
-    let request = crate::post_request(url(), body.to_owned(), "Content-Type: application/json");
+    // elvs (16.3.1): same HTTP path as the technician side (own thread with its own runtime),
+    // which reaches the server; the async call from the connection task never arrived there.
+    let url = url();
+    let body = body.to_owned();
+    let request = tokio::task::spawn_blocking(move || {
+        crate::post_request_sync(url, body, "Content-Type: application/json")
+    });
     match tokio::time::timeout(TIMEOUT, request).await {
-        Ok(Ok(text)) => serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
-            .and_then(|v| v.get("ok").and_then(|o| o.as_bool()))
-            == Some(true),
+        Ok(Ok(Ok(text))) => {
+            let ok = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("ok").and_then(|o| o.as_bool()))
+                == Some(true);
+            log::info!("elvs: Fernfreigabe geprüft, Antwort: {}", if ok { "ja" } else { "nein" });
+            ok
+        }
+        Ok(Ok(Err(e))) => {
+            log::warn!("elvs: Fernfreigabe nicht geprüft: {}", e);
+            false
+        }
         Ok(Err(e)) => {
             log::warn!("elvs: Fernfreigabe nicht geprüft: {}", e);
             false
@@ -50,8 +64,15 @@ async fn ask_once(body: &str) -> bool {
 /// True when the technician `peer_id` registered this session at the server.
 pub async fn check(peer_id: &str, session_id: u64) -> bool {
     if !crate::common::is_elvs_update_channel() || peer_id.is_empty() || session_id == 0 {
+        log::info!(
+            "elvs: Fernfreigabe übersprungen (Kanal {}, Techniker-ID leer {}, Sitzung 0 {})",
+            crate::common::is_elvs_update_channel(),
+            peer_id.is_empty(),
+            session_id == 0
+        );
         return false;
     }
+    log::info!("elvs: Fernfreigabe wird für {} geprüft", peer_id);
     let body = serde_json::json!({
         "ziel": Config::get_id(),
         "von": peer_id,
