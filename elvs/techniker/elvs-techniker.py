@@ -84,7 +84,8 @@ def code_pruefen(tech, code, jetzt=None):
     if not (isinstance(code, str) and len(code) == 6 and code.isdigit()):
         return None
     schritt = int((jetzt or time.time()) // 30)
-    for s in (schritt - 1, schritt, schritt + 1):
+    # 16.3.4 (Pruefung A5): kein Schritt in die Zukunft mehr, halbiert die Trefferchance beim Raten
+    for s in (schritt - 1, schritt):
         if hmac.compare_digest(totp(tech["geheimnis"], s), code):
             if s <= tech.get("letzter_schritt", -1):
                 return None
@@ -144,6 +145,7 @@ def freischalten(daten, ip):
         name = techniker_zum_code(techniker, text(daten.get("code"), 6))
         if not name:
             FEHLER.setdefault(ip, []).append(jetzt)
+            _fern_protokoll("FALSCHER CODE von %s (Name %s)" % (ip, text(daten.get("name"), 60).replace("\n", " ")))
             return 403, {"ok": False, "fehler": "Der Code stimmt nicht oder wurde schon benutzt. Bitte den naechsten Code nehmen."}
         speichern("techniker.json", techniker)
         geraete = laden("geraete.json")
@@ -220,7 +222,7 @@ def _fern_aufraeumen(jetzt):
 def _fern_protokoll(zeile):
     try:
         with open(_pfad("fernfreigaben.log"), "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + zeile + "\n")
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + zeile.replace("\r", " ").replace("\n", " ") + "\n")
     except OSError:
         pass
 
@@ -237,6 +239,11 @@ def fernfreigabe(daten, ip):
             if geaendert:
                 speichern("geraete.json", geraete)
             return 403, {"ok": False, "fehler": "Freischaltung nicht mehr gueltig."}
+        # 16.3.4 (Pruefung A4): Fernfreigabe nur von dauerhaft vertrauten Techniker-Computern.
+        # Eine kurze Freischaltung auf einem Kunden-PC darf nie andere Kunden oeffnen.
+        if not g.get("dauerhaft"):
+            _fern_protokoll("ABGELEHNT (kein dauerhafter Computer) %s (%s) fuer %s" % (g["techniker"], g["name"], ziel))
+            return 403, {"ok": False, "fehler": "Fernfreigabe nur von dauerhaft vertrauten Computern."}
         g["zuletzt"] = jetzt
         speichern("geraete.json", geraete)
         _fern_aufraeumen(jetzt)
