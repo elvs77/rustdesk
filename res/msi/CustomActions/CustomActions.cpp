@@ -1482,6 +1482,33 @@ static void ElvsMakeDirs(LPCWSTR base, LPCWSTR rel)
     }
 }
 
+// elvs (16.3.3): alte Clients mit eigenem Programmnamen (z. B. Pro-Client von support.elvs.it)
+// liegen nicht unter "RustDesk", sondern unter <Name>\config\<Name>.toml. Alle Unterordner von
+// <root> durchsuchen und die neueste Datei mit ID und Schluesselpaar merken.
+static void ElvsScanRoaming(LPCWSTR root, wchar_t* found, FILETIME* best)
+{
+    wchar_t pat[MAX_PATH];
+    if (FAILED(StringCchPrintfW(pat, MAX_PATH, L"%ls\\*", root))) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (fd.cFileName[0] == L'.') continue;
+        if (lstrcmpiW(fd.cFileName, L"RustDesk") == 0) continue; // schon oben geprueft
+        wchar_t cand[MAX_PATH];
+        if (FAILED(StringCchPrintfW(cand, MAX_PATH, L"%ls\\%ls\\config\\%ls.toml", root, fd.cFileName, fd.cFileName))) continue;
+        if (!ElvsTomlHasId(cand)) continue;
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (GetFileAttributesExW(cand, GetFileExInfoStandard, &fa) && CompareFileTime(&fa.ftLastWriteTime, best) > 0) {
+            *best = fa.ftLastWriteTime;
+            StringCchCopyW(found, MAX_PATH, cand);
+            WcaLog(LOGMSG_STANDARD, "elvs: alte ID unter fremdem Programmnamen gefunden: %ls", cand);
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
 static void ElvsKeepRustDeskId()
 {
     wchar_t win[MAX_PATH] = { 0 };
@@ -1528,6 +1555,35 @@ static void ElvsKeepRustDeskId()
                 }
             }
             RegCloseKey(hList);
+        }
+    }
+    if (!found[0]) {
+        // elvs (16.3.3): alte Clients mit eigenem Programmnamen (Dienst, Systemprofil, Benutzer)
+        FILETIME best2 = { 0 };
+        wchar_t root[MAX_PATH];
+        StringCchPrintfW(root, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService\\AppData\\Roaming", win);
+        ElvsScanRoaming(root, found, &best2);
+        if (!found[0]) {
+            StringCchPrintfW(root, MAX_PATH, L"%ls\\System32\\config\\systemprofile\\AppData\\Roaming", win);
+            ElvsScanRoaming(root, found, &best2);
+        }
+        if (!found[0]) {
+            HKEY hList2 = NULL;
+            if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList", 0, KEY_READ, &hList2) == ERROR_SUCCESS) {
+                for (DWORD i = 0;; i++) {
+                    wchar_t sid[256] = { 0 };
+                    DWORD cch = 256;
+                    LSTATUS st = RegEnumKeyExW(hList2, i, sid, &cch, NULL, NULL, NULL, NULL);
+                    if (st == ERROR_NO_MORE_ITEMS) break;
+                    if (st != ERROR_SUCCESS) continue;
+                    wchar_t prof[MAX_PATH];
+                    ElvsReadPath(hList2, sid, L"ProfileImagePath", prof, MAX_PATH);
+                    if (!prof[0]) continue;
+                    if (FAILED(StringCchPrintfW(root, MAX_PATH, L"%ls\\AppData\\Roaming", prof))) continue;
+                    ElvsScanRoaming(root, found, &best2);
+                }
+                RegCloseKey(hList2);
+            }
         }
     }
     if (!found[0]) {
