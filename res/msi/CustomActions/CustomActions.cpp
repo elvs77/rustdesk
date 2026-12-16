@@ -1180,7 +1180,9 @@ static BOOL ElvsRunAndWait(LPWSTR cmdline, DWORD timeoutMs)
     return w == WAIT_OBJECT_0;
 }
 
-static void ElvsCleanView(HKEY hive, LPCWSTR root, REGSAM view)
+// elvs (16.3.4, Sicherheitspruefung A1): allowRun=FALSE fuer Benutzer-Registry. Diese Eintraege
+// kann jeder Benutzer selbst anlegen; als SYSTEM darf daraus nie ein Befehl gestartet werden.
+static void ElvsCleanView(HKEY hive, LPCWSTR root, REGSAM view, BOOL allowRun = TRUE)
 {
     HKEY hRoot = NULL;
     if (RegOpenKeyExW(hive, root, 0, KEY_READ | view, &hRoot) != ERROR_SUCCESS) return;
@@ -1224,7 +1226,7 @@ static void ElvsCleanView(HKEY hive, LPCWSTR root, REGSAM view)
         ElvsExeFromCommand(cmdSrc, exe, MAX_PATH);
         WcaLog(LOGMSG_STANDARD, "elvs: alte Installation gefunden: \"%ls\" (%ls), Befehl: %ls", dn, names[i], cmdSrc);
 
-        if (exe[0] && GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES && !ElvsContainsI(exe, L"msiexec")) {
+        if (allowRun && exe[0] && GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES && !ElvsContainsI(exe, L"msiexec")) {
             wchar_t cmd[1200];
             if (ElvsContainsI(cmdSrc, L"--uninstall")) {
                 wcsncpy_s(cmd, 1200, cmdSrc, _TRUNCATE);
@@ -1245,7 +1247,7 @@ static void ElvsCleanView(HKEY hive, LPCWSTR root, REGSAM view)
             WcaLog(LOGMSG_STANDARD, "elvs: Programmordner %ls %ls", dir, GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES ? L"entfernt" : L"noch vorhanden");
         }
         else {
-            WcaLog(LOGMSG_STANDARD, "elvs: Programm nicht vorhanden, entferne nur den verwaisten Eintrag");
+            WcaLog(LOGMSG_STANDARD, allowRun ? "elvs: Programm nicht vorhanden, entferne nur den verwaisten Eintrag" : "elvs: Benutzer-Eintrag, Befehl wird nicht ausgefuehrt, nur Eintrag entfernt");
         }
 
         // Eintrag in der Programmliste entfernen, falls die Deinstallation ihn stehen liess
@@ -1281,7 +1283,7 @@ static void ElvsCleanUsers()
         if (StrStrIW(sid, L"_Classes")) continue;
         wchar_t path[600];
         StringCchPrintfW(path, 600, L"%ls\\%ls", sid, ELVS_UNINST);
-        ElvsCleanView(HKEY_USERS, path, 0);
+        ElvsCleanView(HKEY_USERS, path, 0, FALSE);
     }
 }
 
@@ -1509,6 +1511,34 @@ static void ElvsScanRoaming(LPCWSTR root, wchar_t* found, FILETIME* best)
     FindClose(h);
 }
 
+// elvs (16.3.4, Sicherheitspruefung A3/A6): Quellen nur noch Dienst- und Systemprofil, die
+// nur SYSTEM/Administratoren beschreiben koennen. Benutzerprofile und C:\ProgramData scheiden
+// aus, weil dort jeder Benutzer eine Datei mit eigener ID und eigenem Passwort ablegen kann.
+// Die Sicherung liegt im Dienstprofil statt in C:\ProgramData (dort fuer alle lesbar).
+static BOOL ElvsIsReparse(LPCWSTR path)
+{
+    DWORD a = GetFileAttributesW(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static void ElvsRemoveOldProgramDataBackup(LPCWSTR pd)
+{
+    wchar_t d1[MAX_PATH], d2[MAX_PATH], f[MAX_PATH];
+    StringCchPrintfW(d1, MAX_PATH, L"%ls\\elvs", pd);
+    StringCchPrintfW(d2, MAX_PATH, L"%ls\\elvs\\id-sicherung", pd);
+    StringCchPrintfW(f, MAX_PATH, L"%ls\\elvs\\id-sicherung\\RustDesk.toml", pd);
+    if (ElvsIsReparse(d1) || ElvsIsReparse(d2) || ElvsIsReparse(f)) {
+        WcaLog(LOGMSG_STANDARD, "elvs: alte Sicherung in ProgramData ist ein Verknuepfungspunkt, nicht angefasst");
+        return;
+    }
+    if (GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES) {
+        BOOL ok = DeleteFileW(f);
+        WcaLog(LOGMSG_STANDARD, "elvs: alte Sicherung %ls entfernt: %d", f, ok);
+    }
+    RemoveDirectoryW(d2);
+    RemoveDirectoryW(d1);
+}
+
 static void ElvsKeepRustDeskId()
 {
     wchar_t win[MAX_PATH] = { 0 };
@@ -1516,82 +1546,40 @@ static void ElvsKeepRustDeskId()
     wchar_t pd[MAX_PATH] = { 0 };
     if (!GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH)) StringCchCopyW(pd, MAX_PATH, L"C:\\ProgramData");
 
-    wchar_t target[MAX_PATH], backup[MAX_PATH], sysprof[MAX_PATH];
-    StringCchPrintfW(target, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService\\AppData\\Roaming\\RustDesk\\config\\RustDesk.toml", win);
-    StringCchPrintfW(backup, MAX_PATH, L"%ls\\elvs\\id-sicherung\\RustDesk.toml", pd);
+    wchar_t ls[MAX_PATH], roaming[MAX_PATH], target[MAX_PATH], backup[MAX_PATH], sysprof[MAX_PATH];
+    StringCchPrintfW(ls, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService", win);
+    StringCchPrintfW(roaming, MAX_PATH, L"%ls\\AppData\\Roaming", ls);
+    StringCchPrintfW(target, MAX_PATH, L"%ls\\RustDesk\\config\\RustDesk.toml", roaming);
+    StringCchPrintfW(backup, MAX_PATH, L"%ls\\elvs-id-sicherung\\RustDesk.toml", roaming);
     StringCchPrintfW(sysprof, MAX_PATH, L"%ls\\System32\\config\\systemprofile\\AppData\\Roaming\\RustDesk\\config\\RustDesk.toml", win);
 
+    ElvsRemoveOldProgramDataBackup(pd);
+
     if (ElvsTomlHasId(target)) {
-        ElvsMakeDirs(pd, L"elvs\\id-sicherung");
+        ElvsMakeDirs(roaming, L"elvs-id-sicherung");
         BOOL ok = CopyFileW(target, backup, FALSE);
         WcaLog(LOGMSG_STANDARD, "elvs: ID vorhanden, Sicherung nach %ls: %d", backup, ok);
         return;
     }
 
-    // Kandidaten in dieser Reihenfolge: Systemprofil, eigene Sicherung, Benutzerprofile (neueste Datei)
+    // Kandidaten: Systemprofil, eigene Sicherung, dann alte Clients mit eigenem Programmnamen
+    // (z. B. Pro-Client "Elvs-IT-Support") im Dienst- und Systemprofil
     wchar_t found[MAX_PATH] = { 0 };
     if (ElvsTomlHasId(sysprof)) StringCchCopyW(found, MAX_PATH, sysprof);
     else if (ElvsTomlHasId(backup)) StringCchCopyW(found, MAX_PATH, backup);
     else {
         FILETIME best = { 0 };
-        HKEY hList = NULL;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList", 0, KEY_READ, &hList) == ERROR_SUCCESS) {
-            for (DWORD i = 0;; i++) {
-                wchar_t sid[256] = { 0 };
-                DWORD cch = 256;
-                LSTATUS st = RegEnumKeyExW(hList, i, sid, &cch, NULL, NULL, NULL, NULL);
-                if (st == ERROR_NO_MORE_ITEMS) break;
-                if (st != ERROR_SUCCESS) continue;
-                wchar_t prof[MAX_PATH];
-                ElvsReadPath(hList, sid, L"ProfileImagePath", prof, MAX_PATH);
-                if (!prof[0]) continue;
-                wchar_t cand[MAX_PATH];
-                if (FAILED(StringCchPrintfW(cand, MAX_PATH, L"%ls\\AppData\\Roaming\\RustDesk\\config\\RustDesk.toml", prof))) continue;
-                if (!ElvsTomlHasId(cand)) continue;
-                WIN32_FILE_ATTRIBUTE_DATA fa;
-                if (GetFileAttributesExW(cand, GetFileExInfoStandard, &fa) && CompareFileTime(&fa.ftLastWriteTime, &best) > 0) {
-                    best = fa.ftLastWriteTime;
-                    StringCchCopyW(found, MAX_PATH, cand);
-                }
-            }
-            RegCloseKey(hList);
-        }
-    }
-    if (!found[0]) {
-        // elvs (16.3.3): alte Clients mit eigenem Programmnamen (Dienst, Systemprofil, Benutzer)
-        FILETIME best2 = { 0 };
-        wchar_t root[MAX_PATH];
-        StringCchPrintfW(root, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService\\AppData\\Roaming", win);
-        ElvsScanRoaming(root, found, &best2);
+        ElvsScanRoaming(roaming, found, &best);
         if (!found[0]) {
+            wchar_t root[MAX_PATH];
             StringCchPrintfW(root, MAX_PATH, L"%ls\\System32\\config\\systemprofile\\AppData\\Roaming", win);
-            ElvsScanRoaming(root, found, &best2);
-        }
-        if (!found[0]) {
-            HKEY hList2 = NULL;
-            if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList", 0, KEY_READ, &hList2) == ERROR_SUCCESS) {
-                for (DWORD i = 0;; i++) {
-                    wchar_t sid[256] = { 0 };
-                    DWORD cch = 256;
-                    LSTATUS st = RegEnumKeyExW(hList2, i, sid, &cch, NULL, NULL, NULL, NULL);
-                    if (st == ERROR_NO_MORE_ITEMS) break;
-                    if (st != ERROR_SUCCESS) continue;
-                    wchar_t prof[MAX_PATH];
-                    ElvsReadPath(hList2, sid, L"ProfileImagePath", prof, MAX_PATH);
-                    if (!prof[0]) continue;
-                    if (FAILED(StringCchPrintfW(root, MAX_PATH, L"%ls\\AppData\\Roaming", prof))) continue;
-                    ElvsScanRoaming(root, found, &best2);
-                }
-                RegCloseKey(hList2);
-            }
+            ElvsScanRoaming(root, found, &best);
         }
     }
     if (!found[0]) {
         WcaLog(LOGMSG_STANDARD, "elvs: keine alte RustDesk-ID gefunden, Client erzeugt eine neue");
         return;
     }
-    wchar_t ls[MAX_PATH];
-    StringCchPrintfW(ls, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService", win);
     ElvsMakeDirs(ls, L"AppData\\Roaming\\RustDesk\\config");
     if (GetFileAttributesW(target) != INVALID_FILE_ATTRIBUTES) {
         wchar_t old[MAX_PATH];
@@ -1601,7 +1589,7 @@ static void ElvsKeepRustDeskId()
     BOOL ok = CopyFileW(found, target, FALSE);
     WcaLog(LOGMSG_STANDARD, "elvs: alte RustDesk-ID aus %ls uebernommen: %d", found, ok);
     if (ok) {
-        ElvsMakeDirs(pd, L"elvs\\id-sicherung");
+        ElvsMakeDirs(roaming, L"elvs-id-sicherung");
         CopyFileW(found, backup, FALSE);
     }
 }
