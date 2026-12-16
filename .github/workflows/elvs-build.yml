@@ -385,13 +385,24 @@ jobs:
           submodules: recursive
 
       - name: Install build runtime
+        timeout-minutes: 25
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
         run: |
-          brew install llvm create-dmg
+          # elvs (16.3.2): Homebrew baut fuer Intel-Macs keine Bottles mehr. "brew install llvm"
+          # kompilierte 11 Pakete aus dem Quellcode und hing ueber eine Stunde. Xcode bringt
+          # clang und libclang mit, deshalb entfaellt brew-llvm.
+          brew install --ignore-dependencies create-dmg
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
           else
               brew install pkg-config
           fi
+          LIBCLANG_DIR="$(dirname "$(dirname "$(xcrun --find clang)")")/lib"
+          ls -l "$LIBCLANG_DIR/libclang.dylib"
+          echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
 
       - name: Install NASM
         run: |
@@ -431,7 +442,7 @@ jobs:
         if: ${{ matrix.job.arch == 'aarch64' }}
         shell: bash
         run: |
-          brew install gnu-sed
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --ignore-dependencies gnu-sed
           export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
           bash .github/patches/apply_flutter_3.44_source_patches.sh
 
