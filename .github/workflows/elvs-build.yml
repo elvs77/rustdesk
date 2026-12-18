@@ -306,7 +306,10 @@ jobs:
       - name: Build msi
         run: |
           pushd ./res/msi
-          python preprocess.py --arp -d ../../rustdesk --manufacturer "elvs IT-Service Consulting"
+          # elvs (16.4): the installed program is called Elvs-IT-Support (folder, exe, service),
+          # so Windows lists it under that name, e.g. in the autostart list. Must match ELVS_APP_NAME in src/common.rs.
+          Rename-Item ../../rustdesk/rustdesk.exe Elvs-IT-Support.exe
+          python preprocess.py --arp -d ../../rustdesk --app-name "Elvs-IT-Support" --manufacturer "elvs IT-Service Consulting"
           # elvs (16.2.5): both languages must share one ProductCode for the language transform
           $pc = "{" + [guid]::NewGuid().ToString().ToUpper() + "}"
           (Get-Content ./Package/Includes.wxi -Raw) -replace 'ElvsProductCode="\*"', "ElvsProductCode=""$pc""" | Set-Content ./Package/Includes.wxi -Encoding utf8

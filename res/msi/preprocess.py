@@ -282,7 +282,9 @@ def put_app_exe_on_media2():
 
 def gen_pre_vars(args, dist_dir):
     def func(lines, index_start):
-        upgrade_code = uuid.uuid5(uuid.NAMESPACE_OID, app_name + ".exe")
+        # elvs (16.4): keep the UpgradeCode of the RustDesk-named builds (16.x), so the renamed
+        # client (Elvs-IT-Support) replaces them through MajorUpgrade.
+        upgrade_code = uuid.uuid5(uuid.NAMESPACE_OID, "RustDesk.exe")
 
         indent = g_indent_unit * 1
         to_insert_lines = [

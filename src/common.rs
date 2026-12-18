@@ -2774,7 +2774,54 @@ pub(crate) fn elvs_console_only() -> bool {
     true
 }
 
+// elvs (16.4): the client runs under its own name on Windows. The name decides the program
+// folder, the config folder (%APPDATA%\Elvs-IT-Support\config), the service and the IPC pipes,
+// so Windows shows "Elvs-IT-Support" in the autostart list instead of "RustDesk".
+// Spaces are not allowed (validate_install_app_name), hence the hyphens. It is the same name
+// as the former Pro client, so the setup (CustomActions.cpp, ElvsKeepRustDeskId) moves the ID
+// from the RustDesk folder of 16.x into this folder.
+#[cfg(windows)]
+pub const ELVS_APP_NAME: &str = "Elvs-IT-Support";
+
+#[cfg(windows)]
+fn elvs_set_app_name() {
+    if *config::APP_NAME.read().unwrap() == ELVS_APP_NAME {
+        return;
+    }
+    *config::APP_NAME.write().unwrap() = ELVS_APP_NAME.to_owned();
+    elvs_move_user_local_config();
+}
+
+// elvs (16.4): take the per-user settings (UI settings, technician trust) of 16.x along.
+// Only within the same user profile (%APPDATA%\RustDesk -> %APPDATA%\Elvs-IT-Support), never
+// across profiles, and only if the new file does not exist yet. Runs before any config access.
+#[cfg(windows)]
+fn elvs_move_user_local_config() {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let base = std::path::PathBuf::from(appdata);
+    let old = base.join("RustDesk").join("config").join("RustDesk_local.toml");
+    let new_dir = base.join(ELVS_APP_NAME).join("config");
+    let new = new_dir.join(format!("{ELVS_APP_NAME}_local.toml"));
+    if new.exists() || !old.is_file() {
+        return;
+    }
+    // no symlinks or junctions as source
+    if std::fs::symlink_metadata(&old)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(true)
+    {
+        return;
+    }
+    if std::fs::create_dir_all(&new_dir).is_ok() {
+        let _ = std::fs::copy(&old, &new);
+    }
+}
+
 pub fn load_custom_client() {
+    #[cfg(windows)]
+    elvs_set_app_name();
     apply_build_time_server_defaults();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {

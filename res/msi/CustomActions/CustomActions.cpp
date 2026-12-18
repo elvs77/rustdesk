@@ -1298,7 +1298,7 @@ static void ElvsKillRustDeskProcesses()
     if (Process32FirstW(snap, &pe)) {
         do {
             if (pe.th32ProcessID == self || pe.th32ProcessID == 0) continue;
-            if (!StrStrIW(pe.szExeFile, L"rustdesk")) continue;
+            if (!StrStrIW(pe.szExeFile, L"rustdesk") && !StrStrIW(pe.szExeFile, L"elvs-it-support")) continue;
             HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
             if (h) {
                 BOOL ok = TerminateProcess(h, 0);
@@ -1329,7 +1329,7 @@ static void ElvsRemoveRustDeskServices()
             DWORD cb = 0;
             QueryServiceConfigW(h, NULL, 0, &cb);
             QUERY_SERVICE_CONFIGW* cfg = cb ? (QUERY_SERVICE_CONFIGW*)malloc(cb) : NULL;
-            if (cfg && QueryServiceConfigW(h, cfg, cb, &cb) && cfg->lpBinaryPathName && StrStrIW(cfg->lpBinaryPathName, L"rustdesk")) {
+            if (cfg && QueryServiceConfigW(h, cfg, cb, &cb) && cfg->lpBinaryPathName && (StrStrIW(cfg->lpBinaryPathName, L"rustdesk") || StrStrIW(cfg->lpBinaryPathName, L"elvs-it-support"))) {
                 SERVICE_STATUS ss = { 0 };
                 ControlService(h, SERVICE_CONTROL_STOP, &ss);
                 for (int t = 0; t < 20; t++) {
@@ -1539,6 +1539,26 @@ static void ElvsRemoveOldProgramDataBackup(LPCWSTR pd)
     RemoveDirectoryW(d1);
 }
 
+// elvs (16.4): der Client heisst jetzt Elvs-IT-Support (wie der fruehere Pro-Client). Muss zu
+// ELVS_APP_NAME in src/common.rs passen. Ziel ist <Dienstprofil>\Elvs-IT-Support\config.
+#define ELVS_NAME L"Elvs-IT-Support"
+
+static void ElvsMoveAside(LPCWSTR file)
+{
+    if (GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES) return;
+    wchar_t old[MAX_PATH];
+    if (FAILED(StringCchPrintfW(old, MAX_PATH, L"%ls.vor-elvs", file))) return;
+    BOOL ok = MoveFileExW(file, old, MOVEFILE_REPLACE_EXISTING);
+    WcaLog(LOGMSG_STANDARD, "elvs: %ls beiseitegelegt: %d", file, ok);
+}
+
+// Merkt, dass die Konfiguration im neuen Ordner von unserem Setup stammt (nicht vom alten Pro-Client)
+static void ElvsWriteMarker(LPCWSTR marker)
+{
+    HANDLE h = CreateFileW(marker, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+}
+
 static void ElvsKeepRustDeskId()
 {
     wchar_t win[MAX_PATH] = { 0 };
@@ -1546,26 +1566,62 @@ static void ElvsKeepRustDeskId()
     wchar_t pd[MAX_PATH] = { 0 };
     if (!GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH)) StringCchCopyW(pd, MAX_PATH, L"C:\\ProgramData");
 
-    wchar_t ls[MAX_PATH], roaming[MAX_PATH], target[MAX_PATH], backup[MAX_PATH], sysprof[MAX_PATH];
+    wchar_t ls[MAX_PATH], roaming[MAX_PATH], target[MAX_PATH], target2[MAX_PATH], marker[MAX_PATH];
+    wchar_t old16[MAX_PATH], old16_2[MAX_PATH], backup[MAX_PATH], sysprof[MAX_PATH], sysprofNew[MAX_PATH];
     StringCchPrintfW(ls, MAX_PATH, L"%ls\\ServiceProfiles\\LocalService", win);
     StringCchPrintfW(roaming, MAX_PATH, L"%ls\\AppData\\Roaming", ls);
-    StringCchPrintfW(target, MAX_PATH, L"%ls\\RustDesk\\config\\RustDesk.toml", roaming);
+    StringCchPrintfW(target, MAX_PATH, L"%ls\\%ls\\config\\%ls.toml", roaming, ELVS_NAME, ELVS_NAME);
+    StringCchPrintfW(target2, MAX_PATH, L"%ls\\%ls\\config\\%ls2.toml", roaming, ELVS_NAME, ELVS_NAME);
+    StringCchPrintfW(marker, MAX_PATH, L"%ls\\%ls\\config\\elvs-setup.marker", roaming, ELVS_NAME);
+    StringCchPrintfW(old16, MAX_PATH, L"%ls\\RustDesk\\config\\RustDesk.toml", roaming);
+    StringCchPrintfW(old16_2, MAX_PATH, L"%ls\\RustDesk\\config\\RustDesk2.toml", roaming);
     StringCchPrintfW(backup, MAX_PATH, L"%ls\\elvs-id-sicherung\\RustDesk.toml", roaming);
     StringCchPrintfW(sysprof, MAX_PATH, L"%ls\\System32\\config\\systemprofile\\AppData\\Roaming\\RustDesk\\config\\RustDesk.toml", win);
+    StringCchPrintfW(sysprofNew, MAX_PATH, L"%ls\\System32\\config\\systemprofile\\AppData\\Roaming\\%ls\\config\\%ls.toml", win, ELVS_NAME, ELVS_NAME);
 
     ElvsRemoveOldProgramDataBackup(pd);
 
+    wchar_t rel[MAX_PATH];
+    StringCchPrintfW(rel, MAX_PATH, L"AppData\\Roaming\\%ls\\config", ELVS_NAME);
+
+    // 1. Laufender 16.x-Client (Ordner RustDesk): seine ID und Einstellungen ziehen in den neuen Ordner um.
+    //    Reste des alten Pro-Clients im neuen Ordner werden beiseitegelegt.
+    if (ElvsTomlHasId(old16)) {
+        ElvsMakeDirs(ls, rel);
+        ElvsMoveAside(target);
+        ElvsMoveAside(target2);
+        BOOL ok = CopyFileW(old16, target, FALSE);
+        if (GetFileAttributesW(old16_2) != INVALID_FILE_ATTRIBUTES) CopyFileW(old16_2, target2, FALSE);
+        ElvsWriteMarker(marker);
+        WcaLog(LOGMSG_STANDARD, "elvs: ID aus %ls nach %ls umgezogen: %d", old16, target, ok);
+        ElvsMakeDirs(roaming, L"elvs-id-sicherung");
+        if (ok) {
+            CopyFileW(target, backup, FALSE);
+            // sonst wuerde jedes spaetere Update den alten Stand erneut umziehen
+            ElvsMoveAside(old16);
+            ElvsMoveAside(old16_2);
+        }
+        return;
+    }
+
+    // 2. Neuer Ordner hat schon eine ID: von uns (Update ab 16.4) oder vom alten Pro-Client.
+    //    Beim Pro-Client die Verbindungseinstellungen (Name2.toml) nicht weiterverwenden, nur die ID.
     if (ElvsTomlHasId(target)) {
+        if (GetFileAttributesW(marker) == INVALID_FILE_ATTRIBUTES) {
+            WcaLog(LOGMSG_STANDARD, "elvs: ID vom alten Pro-Client in %ls wird weiterverwendet", target);
+            ElvsMoveAside(target2);
+            ElvsWriteMarker(marker);
+        }
         ElvsMakeDirs(roaming, L"elvs-id-sicherung");
         BOOL ok = CopyFileW(target, backup, FALSE);
         WcaLog(LOGMSG_STANDARD, "elvs: ID vorhanden, Sicherung nach %ls: %d", backup, ok);
         return;
     }
 
-    // Kandidaten: Systemprofil, eigene Sicherung, dann alte Clients mit eigenem Programmnamen
-    // (z. B. Pro-Client "Elvs-IT-Support") im Dienst- und Systemprofil
+    // 3. Sonst: Systemprofil, eigene Sicherung, dann alte Clients mit eigenem Programmnamen
     wchar_t found[MAX_PATH] = { 0 };
     if (ElvsTomlHasId(sysprof)) StringCchCopyW(found, MAX_PATH, sysprof);
+    else if (ElvsTomlHasId(sysprofNew)) StringCchCopyW(found, MAX_PATH, sysprofNew);
     else if (ElvsTomlHasId(backup)) StringCchCopyW(found, MAX_PATH, backup);
     else {
         FILETIME best = { 0 };
@@ -1580,13 +1636,11 @@ static void ElvsKeepRustDeskId()
         WcaLog(LOGMSG_STANDARD, "elvs: keine alte RustDesk-ID gefunden, Client erzeugt eine neue");
         return;
     }
-    ElvsMakeDirs(ls, L"AppData\\Roaming\\RustDesk\\config");
-    if (GetFileAttributesW(target) != INVALID_FILE_ATTRIBUTES) {
-        wchar_t old[MAX_PATH];
-        StringCchPrintfW(old, MAX_PATH, L"%ls.vor-elvs", target);
-        MoveFileExW(target, old, MOVEFILE_REPLACE_EXISTING);
-    }
+    ElvsMakeDirs(ls, rel);
+    ElvsMoveAside(target);
+    ElvsMoveAside(target2);
     BOOL ok = CopyFileW(found, target, FALSE);
+    ElvsWriteMarker(marker);
     WcaLog(LOGMSG_STANDARD, "elvs: alte RustDesk-ID aus %ls uebernommen: %d", found, ok);
     if (ok) {
         ElvsMakeDirs(roaming, L"elvs-id-sicherung");
