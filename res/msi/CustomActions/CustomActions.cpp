@@ -1539,6 +1539,75 @@ static void ElvsRemoveOldProgramDataBackup(LPCWSTR pd)
     RemoveDirectoryW(d1);
 }
 
+// elvs (16.4.1): alte Clients, die nicht als Dienst liefen (z. B. bei Ruffing), haben ihre ID nur
+// im Benutzerprofil. Von dort nur die Kennung uebernehmen: password und salt werden nicht kopiert,
+// damit ein Benutzer kein eigenes Passwort unterschieben kann (Pruefung A3). Links werden ignoriert.
+static void ElvsScanUserProfiles(LPCWSTR win, wchar_t* found, FILETIME* best)
+{
+    wchar_t users[MAX_PATH], pat[MAX_PATH];
+    StringCchCopyW(users, MAX_PATH, win);
+    PathStripToRootW(users);
+    StringCchCatW(users, MAX_PATH, L"Users");
+    StringCchPrintfW(pat, MAX_PATH, L"%ls\\*", users);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if (fd.cFileName[0] == L'.' || lstrcmpiW(fd.cFileName, L"Public") == 0 || lstrcmpiW(fd.cFileName, L"Default") == 0) continue;
+        wchar_t roaming[MAX_PATH];
+        if (FAILED(StringCchPrintfW(roaming, MAX_PATH, L"%ls\\%ls\\AppData\\Roaming", users, fd.cFileName))) continue;
+        wchar_t sub[MAX_PATH];
+        if (FAILED(StringCchPrintfW(sub, MAX_PATH, L"%ls\\*", roaming))) continue;
+        WIN32_FIND_DATAW fd2;
+        HANDLE h2 = FindFirstFileW(sub, &fd2);
+        if (h2 == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!(fd2.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (fd2.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            if (fd2.cFileName[0] == L'.') continue;
+            wchar_t cand[MAX_PATH];
+            if (FAILED(StringCchPrintfW(cand, MAX_PATH, L"%ls\\%ls\\config\\%ls.toml", roaming, fd2.cFileName, fd2.cFileName))) continue;
+            DWORD a = GetFileAttributesW(cand);
+            if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            if (!ElvsTomlHasId(cand)) continue;
+            WIN32_FILE_ATTRIBUTE_DATA fa;
+            if (GetFileAttributesExW(cand, GetFileExInfoStandard, &fa) && CompareFileTime(&fa.ftLastWriteTime, best) > 0) {
+                *best = fa.ftLastWriteTime;
+                StringCchCopyW(found, MAX_PATH, cand);
+                WcaLog(LOGMSG_STANDARD, "elvs: alte ID im Benutzerprofil gefunden: %ls", cand);
+            }
+        } while (FindNextFileW(h2, &fd2));
+        FindClose(h2);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+static BOOL ElvsCopyTomlWithoutSecrets(LPCWSTR src, LPCWSTR dst)
+{
+    HANDLE h = CreateFileW(src, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+    char buf[16384] = { 0 };
+    DWORD got = 0;
+    BOOL ok = ReadFile(h, buf, sizeof(buf) - 1, &got, NULL);
+    CloseHandle(h);
+    if (!ok || got == 0) return FALSE;
+    buf[got] = 0;
+    HANDLE o = CreateFileW(dst, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (o == INVALID_HANDLE_VALUE) return FALSE;
+    BOOL wrote = TRUE;
+    for (char* line = buf; line && *line; ) {
+        char* next = strchr(line, '\n');
+        size_t len = next ? (size_t)(next - line + 1) : strlen(line);
+        if (strncmp(line, "password = ", 11) != 0 && strncmp(line, "salt = ", 7) != 0) {
+            DWORD w = 0;
+            if (!WriteFile(o, line, (DWORD)len, &w, NULL)) wrote = FALSE;
+        }
+        line = next ? next + 1 : NULL;
+    }
+    CloseHandle(o);
+    return wrote;
+}
+
 // elvs (16.4): der Client heisst jetzt Elvs-IT-Support (wie der fruehere Pro-Client). Muss zu
 // ELVS_APP_NAME in src/common.rs passen. Ziel ist <Dienstprofil>\Elvs-IT-Support\config.
 #define ELVS_NAME L"Elvs-IT-Support"
@@ -1632,6 +1701,12 @@ static void ElvsKeepRustDeskId()
             ElvsScanRoaming(root, found, &best);
         }
     }
+    BOOL fromUser = FALSE;
+    if (!found[0]) {
+        FILETIME best = { 0 };
+        ElvsScanUserProfiles(win, found, &best);
+        fromUser = found[0] != 0;
+    }
     if (!found[0]) {
         WcaLog(LOGMSG_STANDARD, "elvs: keine alte RustDesk-ID gefunden, Client erzeugt eine neue");
         return;
@@ -1639,12 +1714,12 @@ static void ElvsKeepRustDeskId()
     ElvsMakeDirs(ls, rel);
     ElvsMoveAside(target);
     ElvsMoveAside(target2);
-    BOOL ok = CopyFileW(found, target, FALSE);
+    BOOL ok = fromUser ? ElvsCopyTomlWithoutSecrets(found, target) : CopyFileW(found, target, FALSE);
     ElvsWriteMarker(marker);
     WcaLog(LOGMSG_STANDARD, "elvs: alte RustDesk-ID aus %ls uebernommen: %d", found, ok);
     if (ok) {
         ElvsMakeDirs(roaming, L"elvs-id-sicherung");
-        CopyFileW(found, backup, FALSE);
+        CopyFileW(target, backup, FALSE);
     }
 }
 
