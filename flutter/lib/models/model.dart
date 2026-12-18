@@ -1374,6 +1374,12 @@ class FfiModel with ChangeNotifier {
         bind.isSupportMultiUiSession(version: _pi.version);
     _pi.username = evt['username'];
     _pi.hostname = evt['hostname'];
+    // elvs: hostname is known now, also on the first connection to a new peer
+    if (isDesktop) {
+      final label = elvsTabLabel(peerId,
+          bind.mainGetPeerOptionSync(id: peerId, key: 'alias'), _pi.hostname);
+      PeerStringOption.init(peerId, 'tabLabel', () => label);
+    }
     _pi.platform = evt['platform'];
     _pi.sasEnabled = evt['sas_enabled'] == 'true';
     final currentDisplay = int.parse(evt['current_display']);

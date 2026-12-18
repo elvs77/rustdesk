@@ -3345,8 +3345,25 @@ Widget buildErrorBanner(BuildContext context,
       ));
 }
 
+// elvs: tab shows "PC name · 432 002 203", readable at a glance
+String elvsTabLabel(String peerId, String alias, String hostname) {
+  final id = alias.isEmpty ? formatID(peerId) : alias;
+  if (hostname.isEmpty || id.toLowerCase().contains(hostname.toLowerCase())) {
+    return id;
+  }
+  return "$hostname \u00b7 $id";
+}
+
 String getDesktopTabLabel(String peerId, String alias) {
   String label = alias.isEmpty ? peerId : alias;
+  try {
+    String peer = bind.mainGetPeerSync(id: peerId);
+    Map<String, dynamic> config = jsonDecode(peer);
+    final h = config['info']?['hostname'];
+    return elvsTabLabel(peerId, alias, h is String ? h : '');
+  } catch (e) {
+    debugPrint("Failed to get hostname:$e");
+  }
   try {
     String peer = bind.mainGetPeerSync(id: peerId);
     Map<String, dynamic> config = jsonDecode(peer);

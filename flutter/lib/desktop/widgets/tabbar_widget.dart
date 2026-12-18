@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:get/get.dart';
 import 'package:get/get_rx/src/rx_workers/utils/debouncer.dart';
 import 'package:scroll_pos/scroll_pos.dart';
@@ -279,9 +280,15 @@ class DesktopTab extends StatefulWidget {
     this.selectedBorderColor,
   }) : super(key: key);
 
+  // elvs: one shared label per peer, so it updates once the PC name is known
   static RxString tablabelGetter(String peerId) {
-    final alias = bind.mainGetPeerOptionSync(id: peerId, key: 'alias');
-    return RxString(getDesktopTabLabel(peerId, alias));
+    if (!Get.isRegistered<RxString>(
+        tag: PeerStringOption.tag(peerId, 'tabLabel'))) {
+      final alias = bind.mainGetPeerOptionSync(id: peerId, key: 'alias');
+      PeerStringOption.init(
+          peerId, 'tabLabel', () => getDesktopTabLabel(peerId, alias));
+    }
+    return PeerStringOption.find(peerId, 'tabLabel');
   }
 
   @override
