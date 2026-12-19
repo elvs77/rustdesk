@@ -42,7 +42,7 @@ class PeerTabModel with ChangeNotifier {
     true,
     !isWeb && bind.mainGetLocalOption(key: "disable-discovery-panel") != "Y",
     !(bind.isDisableAb() || bind.isDisableAccount()),
-    !(bind.isDisableGroupPanel() || bind.isDisableAccount()),
+    isDesktop || !(bind.isDisableGroupPanel() || bind.isDisableAccount()),
   ]);
   final List<bool> _isVisible = List.filled(maxTabCount, true, growable: false);
   List<bool> get isVisibleEnabled => () {
@@ -125,6 +125,7 @@ class PeerTabModel with ChangeNotifier {
   }
 
   String tabTooltip(int index) {
+    if (isDesktop && index == PeerTabIndex.group.index) return 'Kunden';
     if (index >= 0 && index < tabNames.length) {
       return translate(tabNames[index]);
     }
@@ -132,6 +133,7 @@ class PeerTabModel with ChangeNotifier {
   }
 
   IconData tabIcon(int index) {
+    if (isDesktop && index == PeerTabIndex.group.index) return Icons.groups;
     if (index >= 0 && index < icons.length) {
       return icons[index];
     }

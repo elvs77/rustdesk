@@ -2867,7 +2867,11 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
         return SyncReturn("error:unsupported".to_owned());
     }
     // elvs (16.2): these keys ask the server, only on the asynchronous path
-    if key == "elvs-tech-liste" || key.starts_with("elvs-tech-entfernen:") {
+    if key == "elvs-tech-liste"
+        || key == "elvs-tech-kunden"
+        || key.starts_with("elvs-tech-gruppe:")
+        || key.starts_with("elvs-tech-entfernen:")
+    {
         return SyncReturn("".to_owned());
     }
     SyncReturn(main_get_common(key))

@@ -280,6 +280,33 @@ fn remove(id: &str) -> String {
     }
 }
 
+/// elvs (16.5): customer devices with group and online state (only on permanently trusted
+/// technician computers, checked by the server).
+fn customers() -> String {
+    let token = token();
+    if token.is_empty() {
+        return serde_json::json!({ "ok": false, "fehler": "Nicht freigeschaltet" }).to_string();
+    }
+    match request("kunden", serde_json::json!({ "token": token })) {
+        Ok(v) => v.to_string(),
+        Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
+    }
+}
+
+/// elvs (16.5): assign a device to a group and/or give it a display name.
+/// `value` is JSON: {"schluessel": "...", "gruppe": "...", "name": "..."}.
+fn set_group(value: &str) -> String {
+    let mut body = match serde_json::from_str::<serde_json::Value>(value) {
+        Ok(serde_json::Value::Object(m)) => m,
+        _ => return serde_json::json!({ "ok": false, "fehler": "Angaben fehlen" }).to_string(),
+    };
+    body.insert("token".to_owned(), serde_json::Value::String(token()));
+    match request("gruppe", serde_json::Value::Object(body)) {
+        Ok(v) => v.to_string(),
+        Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
+    }
+}
+
 const SESSION_FILE: &str = "elvs_sitzung";
 const SESSION_MARK_SECS: u64 = 15;
 
@@ -313,7 +340,7 @@ pub fn session_active() -> bool {
         .map_or(false, |t| now().saturating_sub(t) <= IDLE_SECS)
 }
 
-/// Keys for main_get_common. "elvs-tech-liste" and "elvs-tech-entfernen:<id>" do network
+/// Keys for main_get_common. "elvs-tech-liste", "elvs-tech-kunden", "elvs-tech-gruppe:<json>" and "elvs-tech-entfernen:<id>" do network
 /// requests and must only be used on the asynchronous FFI path.
 pub fn get_common(key: &str) -> Option<String> {
     match key {
@@ -321,7 +348,13 @@ pub fn get_common(key: &str) -> Option<String> {
         "elvs-tech-sitzung" => Some(session_active().to_string()),
         "elvs-tech-status" => Some(status()),
         "elvs-tech-liste" => Some(list()),
-        _ => key.strip_prefix("elvs-tech-entfernen:").map(remove),
+        "elvs-tech-kunden" => Some(customers()),
+        _ => {
+            if let Some(v) = key.strip_prefix("elvs-tech-gruppe:") {
+                return Some(set_group(v));
+            }
+            key.strip_prefix("elvs-tech-entfernen:").map(remove)
+        }
     }
 }
 

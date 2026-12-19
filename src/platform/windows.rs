@@ -543,6 +543,7 @@ fn fix_cursor_mask(
 define_windows_service!(ffi_service_main, service_main);
 
 fn service_main(arguments: Vec<OsString>) {
+    elvs_start_old_client_cleanup();
     if let Err(e) = run_service(arguments) {
         log::error!("run_service failed: {}", e);
     }
@@ -5098,4 +5099,40 @@ fn elvs_fremde_fernwartung_suchen() -> Vec<String> {
     }
     gefunden.sort();
     gefunden
+}
+
+/// elvs (16.5): the installer removes old remote clients only once. A portable or per-user copy
+/// of the old Pro client or of RustDesk could keep running next to this client with another ID.
+/// The service checks for them a few minutes after its start and then every 6 hours.
+pub fn elvs_start_old_client_cleanup() {
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(180));
+        loop {
+            if let Err(e) = elvs_old_client_cleanup() {
+                log::warn!("elvs: Aufräumen alter Clients fehlgeschlagen: {}", e);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+        }
+    });
+}
+
+fn elvs_old_client_cleanup() -> ResultType<()> {
+    const SCRIPT: &str = include_str!("elvs/alte_clients.ps1");
+    let exe = std::env::current_exe()?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| anyhow!("kein Programmordner"))?
+        .to_string_lossy()
+        .to_string();
+    let path = std::env::temp_dir().join("elvs-alte-clients.ps1");
+    std::fs::write(&path, SCRIPT)?;
+    let status = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&path)
+        .arg(&dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()?;
+    std::fs::remove_file(&path).ok();
+    log::info!("elvs: Aufräumen alter Clients beendet ({})", status);
+    Ok(())
 }

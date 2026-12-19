@@ -11,6 +11,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
+import 'package:flutter_hbb/desktop/widgets/elvs_kunden.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -61,12 +62,16 @@ class _PeerTabPageState extends State<PeerTabPage>
         ({dynamic hint}) => gFFI.abModel.pullAb(
             force: hint == null ? ForcePullAb.listAndCurrent : null,
             quiet: false)),
-    _TabEntry(
-      MyGroup(
-        menuPadding: _menuPadding(),
+    // elvs (16.5): on desktop this tab is the customer list of the technician mode
+    if (isDesktop)
+      _TabEntry(const ElvsKundenView())
+    else
+      _TabEntry(
+        MyGroup(
+          menuPadding: _menuPadding(),
+        ),
+        ({dynamic hint}) => gFFI.groupModel.pull(force: hint == null),
       ),
-      ({dynamic hint}) => gFFI.groupModel.pull(force: hint == null),
-    ),
   ];
   RelativeRect? mobileTabContextMenuPos;
 
