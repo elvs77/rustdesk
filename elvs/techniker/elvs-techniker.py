@@ -36,6 +36,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DATEN = os.environ.get("ELVS_TECHNIKER_DATEN", "/srv/rustdesk/techniker/daten")
 PORT = int(os.environ.get("ELVS_TECHNIKER_PORT", "21120"))
 PFAD = "/elvs/techniker/"
+# 16.5: Kundenliste nur intern (Heimnetz/VPN ueber den IPsec-Tunnel), nie ueber das oeffentliche nginx
+INTERN = os.environ.get("ELVS_TECHNIKER_INTERN", "172.16.74.34:21121")
+NUR_INTERN = ("kunden", "gruppe")
 
 DAUERHAFT_INAKTIV = 30 * 24 * 3600   # vertrauenswuerdiger Computer faellt nach 30 Tagen ohne Nutzung raus
 KURZ_INAKTIV = 30 * 60               # Kunden-PC: Token verfaellt 30 Min. nach der letzten Pruefung
@@ -420,6 +423,8 @@ class Handler(BaseHTTPRequestHandler):
         f = AKTIONEN.get(aktion)
         if not f:
             return self.antwort(404, {"ok": False})
+        if aktion in NUR_INTERN and not getattr(self, "intern", False):
+            return self.antwort(403, {"ok": False, "fehler": "Nur im eigenen Netz oder ueber VPN."})
         try:
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -439,6 +444,31 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write("Fehler bei %s: %r\n" % (aktion, e))
             code, inhalt = 500, {"ok": False, "fehler": "Interner Fehler"}
         self.antwort(code, inhalt)
+
+
+class InternHandler(Handler):
+    intern = True
+
+    def do_GET(self):
+        self.antwort(404, {"ok": False})
+
+    def do_POST(self):
+        aktion = self.path[len(PFAD):].strip("/") if self.path.startswith(PFAD) else ""
+        if aktion not in NUR_INTERN:
+            return self.antwort(404, {"ok": False})
+        super().do_POST()
+
+
+def intern_starten():
+    if not INTERN:
+        return
+    host, _, port = INTERN.rpartition(":")
+    try:
+        srv = ThreadingHTTPServer((host, int(port)), InternHandler)
+    except (OSError, ValueError) as e:
+        sys.stderr.write("Interner Zugang %s nicht gestartet: %r\n" % (INTERN, e))
+        return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
 # --- Befehle --------------------------------------------------------------------------------
@@ -550,6 +580,7 @@ def main(argv):
     befehl = argv[1]
     if befehl == "dienst":
         os.makedirs(DATEN, mode=0o700, exist_ok=True)
+        intern_starten()
         ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
     elif befehl == "neu" and len(argv) > 2:
         neu(" ".join(argv[2:]))

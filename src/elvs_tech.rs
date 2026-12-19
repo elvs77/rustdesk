@@ -56,6 +56,27 @@ fn base_url() -> String {
     format!("https://{}/elvs/techniker/", host)
 }
 
+/// elvs (16.5): the customer list is only served inside the own network (home network or VPN,
+/// through the IPsec tunnel to the server), never through the public address.
+fn intern_url() -> String {
+    option_env!("ELVS_TECHNIKER_INTERN")
+        .unwrap_or("http://ovhvm25.elv.home:21121/elvs/techniker/")
+        .to_owned()
+}
+
+fn request_intern(action: &'static str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", intern_url(), action);
+    let handle = std::thread::spawn(move || {
+        crate::post_request_sync(url, body.to_string(), "Content-Type: application/json")
+    });
+    let text = match handle.join() {
+        Ok(Ok(text)) => text,
+        _ => return Err("Nur im eigenen Netz oder über VPN erreichbar".to_owned()),
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .map_err(|_| "Unerwartete Antwort vom Server".to_owned())
+}
+
 /// POST to the server in a thread of its own (post_request_sync starts its own runtime).
 fn request(action: &'static str, body: serde_json::Value) -> Result<serde_json::Value, String> {
     let url = format!("{}{}", base_url(), action);
@@ -287,7 +308,7 @@ fn customers() -> String {
     if token.is_empty() {
         return serde_json::json!({ "ok": false, "fehler": "Nicht freigeschaltet" }).to_string();
     }
-    match request("kunden", serde_json::json!({ "token": token })) {
+    match request_intern("kunden", serde_json::json!({ "token": token })) {
         Ok(v) => v.to_string(),
         Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
     }
@@ -301,7 +322,7 @@ fn set_group(value: &str) -> String {
         _ => return serde_json::json!({ "ok": false, "fehler": "Angaben fehlen" }).to_string(),
     };
     body.insert("token".to_owned(), serde_json::Value::String(token()));
-    match request("gruppe", serde_json::Value::Object(body)) {
+    match request_intern("gruppe", serde_json::Value::Object(body)) {
         Ok(v) => v.to_string(),
         Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
     }
