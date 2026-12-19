@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""elvs Techniker-Pruefstelle (Fernwartung 16.2).
+"""elvs Techniker-Pruefstelle (Fernwartung 16.2, Kundenliste 16.5).
 
 Prueft den 6-stelligen Authenticator-Code eines Technikers und gibt dem Client ein
 zufaelliges Freischalt-Token zurueck. Das Authenticator-Geheimnis verlaesst nie diesen
@@ -13,6 +13,8 @@ Befehle (als root):
   elvs-techniker.py liste                  Techniker und vertrauenswuerdige Computer anzeigen
   elvs-techniker.py entfernen NAME         Techniker samt seinen Computern entfernen
   elvs-techniker.py computer-entfernen ID  einen Computer entfernen (ID aus "liste")
+  elvs-techniker.py kunden                 Kunden-Geraete mit Gruppe und Online-Status
+  elvs-techniker.py gruppe COMPUTER GRUPPE [NAME]  Geraet einer Gruppe zuordnen
 """
 
 import base64
@@ -27,6 +29,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DATEN = os.environ.get("ELVS_TECHNIKER_DATEN", "/srv/rustdesk/techniker/daten")
@@ -132,6 +136,121 @@ def zu_viele_fehler(ip, jetzt):
 
 def text(v, laenge):
     return str(v or "").strip()[:laenge]
+
+
+# --- Kundenliste (16.5, wie die TeamViewer-Geraeteliste) -------------------------------------
+# Quelle: elvs-api (Heartbeat der Kunden-Clients), lokal auf 127.0.0.1:21114 mit dessen Token.
+# Gruppen und Anzeigenamen liegen hier in gruppen.json, Schluessel ist die Geraete-UUID (bleibt bei
+# Neuinstallation gleich), ersatzweise "h:" + Computername. So landet eine neue ID automatisch
+# beim richtigen Kunden.
+
+API_URL = os.environ.get("ELVS_API_URL", "http://127.0.0.1:21114/api/elvs/geraete")
+ONLINE_SEK = 5 * 60            # zuletzt gemeldet vor hoechstens 5 Min. = online
+OHNE_GRUPPE_TAGE = 14          # Geraete ohne Gruppe verschwinden nach 14 Tagen Stille aus der Liste
+
+
+def _zeit(v):
+    if isinstance(v, (int, float)):
+        return int(v)
+    try:
+        return int(datetime.strptime(str(v), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return 0
+
+
+def api_geraete():
+    try:
+        with open(_pfad("api-token"), encoding="utf-8") as f:
+            token = f.read().strip()
+    except FileNotFoundError:
+        raise RuntimeError("api-token fehlt")
+    req = urllib.request.Request(API_URL, headers={"Authorization": "Bearer " + token, "X-Real-IP": "127.0.0.1"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read().decode("utf-8")).get("geraete", [])
+
+
+def geraete_schluessel(g):
+    u = text(g.get("uuid"), 80)
+    return "u:" + u if u else "h:" + text(g.get("hostname"), 80).lower()
+
+
+def kundenliste(roh, gruppen, jetzt):
+    zuordnung = gruppen.get("zuordnung", {})
+    zusammen = {}
+    for g in roh:
+        if not g.get("id"):
+            continue
+        k = geraete_schluessel(g)
+        z = _zeit(g.get("zuletzt"))
+        e = zusammen.get(k)
+        if e is None or z > e["zuletzt"]:
+            alte = (e["ids"] if e else [])
+            zusammen[k] = e = {"schluessel": k, "id": str(g["id"]), "zuletzt": z,
+                               "computer": text(g.get("hostname"), 80), "benutzer": text(g.get("username"), 60),
+                               "os": text(g.get("os"), 80), "version": text(g.get("version"), 20),
+                               "ids": alte}
+        e["ids"] = sorted(set(e["ids"]) | {str(g["id"])})
+    geraete = []
+    for k, e in zusammen.items():
+        z = zuordnung.get(k) or zuordnung.get("h:" + e["computer"].lower()) or {}
+        gruppe = z.get("gruppe") or ""
+        if not gruppe and jetzt - e["zuletzt"] > OHNE_GRUPPE_TAGE * 86400:
+            continue
+        e["gruppe"] = gruppe
+        e["name"] = z.get("name") or e["computer"] or e["id"]
+        e["online"] = jetzt - e["zuletzt"] <= ONLINE_SEK
+        e["fruehere_ids"] = [i for i in e.pop("ids") if i != e["id"]]
+        geraete.append(e)
+    geraete.sort(key=lambda e: (not e["online"], e["gruppe"].lower() or "\uffff", e["name"].lower()))
+    namen = sorted({e["gruppe"] for e in geraete if e["gruppe"]} | set(gruppen.get("gruppen", [])), key=str.lower)
+    return {"gruppen": namen, "geraete": geraete, "online_minuten": ONLINE_SEK // 60}
+
+
+def _dauerhaft(daten, jetzt):
+    geraete, h, g, geaendert = _eintrag(daten, jetzt)
+    if g and g.get("dauerhaft"):
+        g["zuletzt"] = jetzt
+        speichern("geraete.json", geraete)
+        return g
+    if geaendert:
+        speichern("geraete.json", geraete)
+    return None
+
+
+def kunden(daten, ip):
+    """Techniker-Client (dauerhaft freigeschaltet): Kunden-Geraete mit Gruppe und Online-Status."""
+    jetzt = int(time.time())
+    with LOCK:
+        if not _dauerhaft(daten, jetzt):
+            return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
+        gruppen = laden("gruppen.json")
+    liste_ = kundenliste(api_geraete(), gruppen, jetzt)
+    return 200, dict(liste_, ok=True)
+
+
+def gruppe_setzen(daten, ip):
+    """Techniker ordnet ein Geraet einer Gruppe zu und/oder gibt ihm einen Anzeigenamen."""
+    jetzt = int(time.time())
+    k = text(daten.get("schluessel"), 90)
+    if not (k.startswith("u:") or k.startswith("h:")) or len(k) < 3:
+        return 400, {"ok": False, "fehler": "Geraet fehlt."}
+    with LOCK:
+        g = _dauerhaft(daten, jetzt)
+        if not g:
+            return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
+        gruppen = laden("gruppen.json")
+        z = gruppen.setdefault("zuordnung", {}).setdefault(k, {})
+        if "gruppe" in daten:
+            z["gruppe"] = text(daten.get("gruppe"), 60)
+            if z["gruppe"] and z["gruppe"] not in gruppen.setdefault("gruppen", []):
+                gruppen["gruppen"].append(z["gruppe"])
+        if "name" in daten:
+            z["name"] = text(daten.get("name"), 80)
+        z["von"], z["am"] = g["techniker"], jetzt
+        if not z.get("gruppe") and not z.get("name"):
+            del gruppen["zuordnung"][k]
+        speichern("gruppen.json", gruppen)
+    return 200, {"ok": True}
 
 
 # --- Anfragen -------------------------------------------------------------------------------
@@ -266,7 +385,8 @@ def einlass(daten, ip):
 
 
 AKTIONEN = {"freischalten": freischalten, "pruefen": pruefen, "liste": liste, "entfernen": entfernen,
-            "fernfreigabe": fernfreigabe, "einlass": einlass}
+            "fernfreigabe": fernfreigabe, "einlass": einlass,
+            "kunden": kunden, "gruppe": gruppe_setzen}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -390,6 +510,34 @@ def entferne_computer(ziel):
     print("Entfernt: %d" % len(treffer))
 
 
+def cli_kunden():
+    l = kundenliste(api_geraete(), laden("gruppen.json"), int(time.time()))
+    for e in l["geraete"]:
+        print("%-7s %-18s %-24s %-12s %s %s" % ("online" if e["online"] else "-", e["gruppe"] or "(ohne)",
+              e["name"][:24], e["id"], time.strftime("%d.%m. %H:%M", time.localtime(e["zuletzt"])),
+              ("frueher " + ",".join(e["fruehere_ids"])) if e["fruehere_ids"] else ""))
+    print("%d Geraete, %d online" % (len(l["geraete"]), sum(e["online"] for e in l["geraete"])))
+
+
+def cli_gruppe(computer, gruppe, name=None):
+    """Zuordnung per Computername (ohne UUID-Kenntnis), z. B. fuer den ersten Import."""
+    gruppen = laden("gruppen.json")
+    roh = api_geraete()
+    treffer = {geraete_schluessel(g) for g in roh if text(g.get("hostname"), 80).lower() == computer.lower()}
+    if not treffer:
+        treffer = {"h:" + computer.lower()}
+    for k in treffer:
+        z = gruppen.setdefault("zuordnung", {}).setdefault(k, {})
+        z["gruppe"] = gruppe
+        if name:
+            z["name"] = name
+        z["von"], z["am"] = "Konsole", int(time.time())
+    if gruppe not in gruppen.setdefault("gruppen", []):
+        gruppen["gruppen"].append(gruppe)
+    speichern("gruppen.json", gruppen)
+    print("%s -> %s (%d Eintrag/Eintraege)" % (computer, gruppe, len(treffer)))
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -404,6 +552,10 @@ def main(argv):
         zeige_liste()
     elif befehl == "entfernen" and len(argv) > 2:
         entferne_techniker(" ".join(argv[2:]))
+    elif befehl == "kunden":
+        cli_kunden()
+    elif befehl == "gruppe" and len(argv) > 3:
+        cli_gruppe(argv[2], argv[3], " ".join(argv[4:]) or None)
     elif befehl == "computer-entfernen" and len(argv) > 2:
         entferne_computer(argv[2])
     else:
