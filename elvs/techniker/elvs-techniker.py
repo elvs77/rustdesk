@@ -188,8 +188,11 @@ def kundenliste(roh, gruppen, jetzt):
             zusammen[k] = e = {"schluessel": k, "id": str(g["id"]), "zuletzt": z,
                                "computer": text(g.get("hostname"), 80), "benutzer": text(g.get("username"), 60),
                                "os": text(g.get("os"), 80), "version": text(g.get("version"), 20),
-                               "ids": alte}
+                               "ids": alte, "erstmals": _zeit(g.get("erstmals"))}
         e["ids"] = sorted(set(e["ids"]) | {str(g["id"])})
+        ez = _zeit(g.get("erstmals"))
+        if ez and (not e["erstmals"] or ez < e["erstmals"]):
+            e["erstmals"] = ez
     geraete = []
     for k, e in zusammen.items():
         z = zuordnung.get(k) or zuordnung.get("h:" + e["computer"].lower()) or {}
@@ -199,6 +202,8 @@ def kundenliste(roh, gruppen, jetzt):
         e["gruppe"] = gruppe
         e["name"] = z.get("name") or e["computer"] or e["id"]
         e["online"] = jetzt - e["zuletzt"] <= ONLINE_SEK
+        # neu = noch keiner Gruppe zugeordnet und erst in den letzten 7 Tagen aufgetaucht
+        e["neu"] = not gruppe and bool(e["erstmals"]) and jetzt - e["erstmals"] <= 7 * 86400
         e["fruehere_ids"] = [i for i in e.pop("ids") if i != e["id"]]
         geraete.append(e)
     geraete.sort(key=lambda e: (not e["online"], e["gruppe"].lower() or "\uffff", e["name"].lower()))
@@ -513,7 +518,7 @@ def entferne_computer(ziel):
 def cli_kunden():
     l = kundenliste(api_geraete(), laden("gruppen.json"), int(time.time()))
     for e in l["geraete"]:
-        print("%-7s %-18s %-24s %-12s %s %s" % ("online" if e["online"] else "-", e["gruppe"] or "(ohne)",
+        print("%-7s%-4s %-18s %-24s %-12s %s %s" % ("online" if e["online"] else "-", "NEU" if e["neu"] else "", e["gruppe"] or "(ohne)",
               e["name"][:24], e["id"], time.strftime("%d.%m. %H:%M", time.localtime(e["zuletzt"])),
               ("frueher " + ",".join(e["fruehere_ids"])) if e["fruehere_ids"] else ""))
     print("%d Geraete, %d online" % (len(l["geraete"]), sum(e["online"] for e in l["geraete"])))
