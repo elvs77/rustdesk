@@ -2824,12 +2824,18 @@ fn elvs_move_user_local_config() {
 // Existing files in the new folder win; links are skipped.
 #[cfg(windows)]
 fn elvs_move_user_peers(old: &std::path::Path, new: &std::path::Path) {
+    // only once, so a session removed later does not come back
+    let marker = new.with_file_name("elvs-peers-moved");
+    if marker.exists() {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(old) else {
         return;
     };
     if std::fs::create_dir_all(new).is_err() {
         return;
     }
+    let _ = std::fs::write(&marker, b"");
     for e in entries.flatten() {
         let Ok(ft) = e.file_type() else { continue };
         if !ft.is_file() {
