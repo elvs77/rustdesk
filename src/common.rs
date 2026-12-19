@@ -2804,6 +2804,7 @@ fn elvs_move_user_local_config() {
     let old = base.join("RustDesk").join("config").join("RustDesk_local.toml");
     let new_dir = base.join(ELVS_APP_NAME).join("config");
     let new = new_dir.join(format!("{ELVS_APP_NAME}_local.toml"));
+    elvs_move_user_peers(&base.join("RustDesk").join("config").join("peers"), &new_dir.join("peers"));
     if new.exists() || !old.is_file() {
         return;
     }
@@ -2816,6 +2817,28 @@ fn elvs_move_user_local_config() {
     }
     if std::fs::create_dir_all(&new_dir).is_ok() {
         let _ = std::fs::copy(&old, &new);
+    }
+}
+
+// elvs (16.4.4): take the recent sessions and favourites (one file per peer) along too.
+// Existing files in the new folder win; links are skipped.
+#[cfg(windows)]
+fn elvs_move_user_peers(old: &std::path::Path, new: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(old) else {
+        return;
+    };
+    if std::fs::create_dir_all(new).is_err() {
+        return;
+    }
+    for e in entries.flatten() {
+        let Ok(ft) = e.file_type() else { continue };
+        if !ft.is_file() {
+            continue;
+        }
+        let target = new.join(e.file_name());
+        if !target.exists() {
+            let _ = std::fs::copy(e.path(), target);
+        }
     }
 }
 
