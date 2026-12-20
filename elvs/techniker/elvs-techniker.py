@@ -44,7 +44,7 @@ PORT = int(os.environ.get("ELVS_TECHNIKER_PORT", "21120"))
 PFAD = "/elvs/techniker/"
 # 16.5: Kundenliste nur intern (Heimnetz/VPN ueber den IPsec-Tunnel), nie ueber das oeffentliche nginx
 INTERN = os.environ.get("ELVS_TECHNIKER_INTERN", "172.16.74.34:21121")
-NUR_INTERN = ("kunden", "gruppe")
+NUR_INTERN = ("kunden", "gruppe", "notiz", "bericht")
 
 DAUERHAFT_INAKTIV = 30 * 24 * 3600   # vertrauenswuerdiger Computer faellt nach 30 Tagen ohne Nutzung raus
 KURZ_INAKTIV = 30 * 60               # Kunden-PC: Token verfaellt 30 Min. nach der letzten Pruefung
@@ -226,8 +226,9 @@ def geraete_schluessel(g):
     return "u:" + u if u else "h:" + text(g.get("hostname"), 80).lower()
 
 
-def kundenliste(roh, gruppen, jetzt):
+def kundenliste(roh, gruppen, jetzt, notizen=None):
     zuordnung = gruppen.get("zuordnung", {})
+    notizen = notizen or {}
     zusammen = {}
     for g in roh:
         if not g.get("id"):
@@ -257,6 +258,9 @@ def kundenliste(roh, gruppen, jetzt):
         # neu = noch keiner Gruppe zugeordnet und erst in den letzten 7 Tagen aufgetaucht
         e["neu"] = not gruppe and bool(e["erstmals"]) and jetzt - e["erstmals"] <= 7 * 86400
         e["fruehere_ids"] = [i for i in e.pop("ids") if i != e["id"]]
+        n = notizen.get(k) or {}
+        e["notiz"] = n.get("text", "")
+        e["berichte"] = len(n.get("berichte", []))
         geraete.append(e)
     geraete.sort(key=lambda e: (not e["online"], e["gruppe"].lower() or "\uffff", e["name"].lower()))
     namen = sorted({e["gruppe"] for e in geraete if e["gruppe"]} | set(gruppen.get("gruppen", [])), key=str.lower)
@@ -281,7 +285,8 @@ def kunden(daten, ip):
         if not _dauerhaft(daten, jetzt):
             return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
         gruppen = laden("gruppen.json")
-    liste_ = kundenliste(api_geraete(), gruppen, jetzt)
+        notizen = laden("notizen.json")
+    liste_ = kundenliste(api_geraete(), gruppen, jetzt, notizen)
     return 200, dict(liste_, ok=True)
 
 
@@ -307,6 +312,87 @@ def gruppe_setzen(daten, ip):
         if not z.get("gruppe") and not z.get("name"):
             del gruppen["zuordnung"][k]
         speichern("gruppen.json", gruppen)
+        if "notiz" in daten:  # 16.6
+            notizen = laden("notizen.json")
+            n = notizen.setdefault(k, {})
+            n["text"] = text(daten.get("notiz"), 2000)
+            n["von"], n["am"] = g["techniker"], jetzt
+            speichern("notizen.json", notizen)
+    return 200, {"ok": True}
+
+
+# --- Notizen und Sitzungsberichte (16.6) ----------------------------------------------------
+# notizen.json: {schluessel: {"text", "von", "am", "berichte": [neueste zuletzt]}}
+# berichte.jsonl: jede Zeile ein Bericht, fuer die spaetere Abrechnung (nie gekuerzt)
+
+BERICHTE_JE_GERAET = 200
+
+
+def _geraet_zur_id(rustdesk_id):
+    """Schluessel und Anzeigename zur RustDesk-ID (auch alte IDs desselben Geraets)."""
+    rid = text(rustdesk_id, 20).replace(" ", "")
+    try:
+        roh = api_geraete()
+    except Exception:
+        roh = []
+    treffer = [g for g in roh if str(g.get("id")) == rid]
+    if not treffer:
+        return "id:" + rid, rid
+    g = max(treffer, key=lambda g: _zeit(g.get("zuletzt")))
+    k = geraete_schluessel(g)
+    z = laden("gruppen.json").get("zuordnung", {}).get(k) or {}
+    return k, z.get("name") or text(g.get("hostname"), 80) or rid
+
+
+def _datum(t):
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(t, ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M")
+    except Exception:
+        return datetime.fromtimestamp(t).strftime("%d.%m.%Y %H:%M")
+
+
+def notiz(daten, ip):
+    """Beim Verbinden: Notiz und letzte Berichte des Geraets."""
+    jetzt = int(time.time())
+    with LOCK:
+        if not _dauerhaft(daten, jetzt):
+            return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
+    k, name = _geraet_zur_id(daten.get("id"))
+    with LOCK:
+        n = laden("notizen.json").get(k) or {}
+    berichte = [dict(b, datum=_datum(b.get("zeit", 0))) for b in reversed(n.get("berichte", [])[-3:])]
+    return 200, {"ok": True, "schluessel": k, "name": name, "notiz": n.get("text", ""), "berichte": berichte}
+
+
+def bericht(daten, ip):
+    """Nach der Sitzung: was gemacht wurde, abrechnen ja/nein/rabatt, Dauer."""
+    jetzt = int(time.time())
+    inhalt = text(daten.get("text"), 2000)
+    if not inhalt:
+        return 400, {"ok": False, "fehler": "Text fehlt."}
+    abrechnung = text(daten.get("abrechnung"), 10)
+    if abrechnung not in ("ja", "nein", "rabatt"):
+        abrechnung = "ja"
+    try:
+        minuten = max(0, min(24 * 60, int(daten.get("minuten") or 0)))
+    except (TypeError, ValueError):
+        minuten = 0
+    with LOCK:
+        g = _dauerhaft(daten, jetzt)
+        if not g:
+            return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
+    k, name = _geraet_zur_id(daten.get("id"))
+    b = {"zeit": jetzt, "techniker": g["techniker"], "id": text(daten.get("id"), 20), "text": inhalt,
+         "abrechnung": abrechnung, "rabatt": text(daten.get("rabatt"), 40), "minuten": minuten}
+    with LOCK:
+        notizen = laden("notizen.json")
+        n = notizen.setdefault(k, {})
+        n["berichte"] = (n.get("berichte", []) + [b])[-BERICHTE_JE_GERAET:]
+        speichern("notizen.json", notizen)
+        with open(_pfad("berichte.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(b, schluessel=k, name=name), ensure_ascii=False) + "\n")
+        os.chmod(_pfad("berichte.jsonl"), 0o600)
     return 200, {"ok": True}
 
 
@@ -443,7 +529,7 @@ def einlass(daten, ip):
 
 AKTIONEN = {"freischalten": freischalten, "pruefen": pruefen, "liste": liste, "entfernen": entfernen,
             "fernfreigabe": fernfreigabe, "einlass": einlass,
-            "kunden": kunden, "gruppe": gruppe_setzen}
+            "kunden": kunden, "gruppe": gruppe_setzen, "notiz": notiz, "bericht": bericht}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -482,7 +568,7 @@ class Handler(BaseHTTPRequestHandler):
             laenge = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             laenge = 0
-        if laenge <= 0 or laenge > 4096:
+        if laenge <= 0 or laenge > 16384:
             return self.antwort(400, {"ok": False})
         try:
             daten = json.loads(self.rfile.read(laenge).decode("utf-8"))
