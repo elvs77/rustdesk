@@ -15,6 +15,11 @@ Befehle (als root):
   elvs-techniker.py computer-entfernen ID  einen Computer entfernen (ID aus "liste")
   elvs-techniker.py kunden                 Kunden-Geraete mit Gruppe und Online-Status
   elvs-techniker.py gruppe COMPUTER GRUPPE [NAME]  Geraet einer Gruppe zuordnen
+  elvs-techniker.py antwort-schluessel     Antwort-Schluessel anlegen (falls noetig), oeffentlichen Teil zeigen
+
+16.5.2 (A2): Jede Antwort wird mit Ed25519 signiert (Kopfzeile X-Elvs-Signatur) ueber
+"elvs-techniker-v1\n" + Aktion + "\n" + Nonce + "\n" + Body. Der private Schluessel liegt nur in
+DATEN/antwort-schluessel.pem; der oeffentliche ist fest in den Client gebaut.
 """
 
 import base64
@@ -27,6 +32,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -74,6 +80,49 @@ def speichern(name, daten):
         json.dump(daten, f, ensure_ascii=False, indent=1)
     os.chmod(tmp, 0o600)
     os.replace(tmp, _pfad(name))
+
+
+# --- Antwort-Signatur (16.5.2, A2) ----------------------------------------------------------
+
+SCHLUESSEL = "antwort-schluessel.pem"
+
+
+def _signieren(nachricht):
+    """Base64-Signatur oder None. Nutzt openssl (pkeyutl -rawin), keine Python-Zusatzpakete."""
+    # openssl 3.0 kann -rawin nicht von stdin lesen, daher ueber eine kurze Temp-Datei
+    try:
+        with tempfile.NamedTemporaryFile() as tmp:
+            tmp.write(nachricht)
+            tmp.flush()
+            r = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", _pfad(SCHLUESSEL),
+                                "-in", tmp.name], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.stderr.write("Signatur fehlgeschlagen: %r\n" % (e,))
+        return None
+    if r.returncode != 0 or len(r.stdout) != 64:
+        sys.stderr.write("Signatur fehlgeschlagen: %s\n" % r.stderr.decode(errors="replace").strip())
+        return None
+    return base64.b64encode(r.stdout).decode()
+
+
+def antwort_nachricht(aktion, nonce, roh):
+    return b"elvs-techniker-v1\n" + aktion.encode() + b"\n" + nonce.encode() + b"\n" + roh
+
+
+def antwort_schluessel():
+    pfad = _pfad(SCHLUESSEL)
+    if not os.path.exists(pfad):
+        os.makedirs(DATEN, mode=0o700, exist_ok=True)
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", pfad], check=True)
+        os.chmod(pfad, 0o600)
+        st = os.stat(DATEN)
+        os.chown(pfad, st.st_uid, st.st_gid)
+        print("Neuer Antwort-Schluessel angelegt:", pfad)
+    der = subprocess.run(["openssl", "pkey", "-in", pfad, "-pubout", "-outform", "DER"],
+                         capture_output=True, check=True).stdout
+    print("Oeffentlicher Schluessel (in den Client bauen):", base64.b64encode(der[-32:]).decode())
+    nachricht = antwort_nachricht("test", "0", b"{}")
+    print("Probe-Signatur:", "ok" if _signieren(nachricht) else "FEHLER")
 
 
 # --- TOTP (RFC 6238, SHA-1, 30 s, 6 Stellen) ------------------------------------------------
@@ -406,10 +455,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def antwort(self, code, daten):
         roh = json.dumps(daten, ensure_ascii=False).encode()
+        signatur = _signieren(antwort_nachricht(getattr(self, "aktion", ""), getattr(self, "nonce", ""), roh))
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(roh)))
         self.send_header("Cache-Control", "no-store")
+        if signatur:
+            self.send_header("X-Elvs-Signatur", signatur)
         self.end_headers()
         self.wfile.write(roh)
 
@@ -419,6 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         self.antwort(404, {"ok": False})
 
     def do_POST(self):
+        self.aktion, self.nonce = "", ""
         aktion = self.path[len(PFAD):].strip("/") if self.path.startswith(PFAD) else ""
         f = AKTIONEN.get(aktion)
         if not f:
@@ -437,6 +490,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, UnicodeDecodeError):
             return self.antwort(400, {"ok": False})
+        self.aktion = aktion
+        self.nonce = text(daten.get("nonce"), 64)
         ip = self.headers.get("X-Real-IP") or self.client_address[0]
         try:
             code, inhalt = f(daten, ip)
@@ -592,6 +647,8 @@ def main(argv):
         cli_kunden()
     elif befehl == "gruppe" and len(argv) > 3:
         cli_gruppe(argv[2], argv[3], " ".join(argv[4:]) or None)
+    elif befehl == "antwort-schluessel":
+        antwort_schluessel()
     elif befehl == "computer-entfernen" and len(argv) > 2:
         entferne_computer(argv[2])
     else:
