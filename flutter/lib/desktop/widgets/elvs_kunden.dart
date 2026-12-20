@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../common.dart';
+import '../../consts.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/platform_model.dart';
 
@@ -181,6 +182,14 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
     );
   }
 
+  String _plattform(Map<String, dynamic> g) {
+    final os = (g['os'] ?? '').toString().toLowerCase();
+    if (os.contains('mac') || os.contains('darwin')) return kPeerPlatformMacOS;
+    if (os.contains('android')) return kPeerPlatformAndroid;
+    if (os.contains('linux')) return kPeerPlatformLinux;
+    return kPeerPlatformWindows;
+  }
+
   Widget _zeile(Map<String, dynamic> g) {
     final online = g['online'] == true;
     final neu = g['neu'] == true;
@@ -196,132 +205,233 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
       if (!online) _zuletzt(g),
       if (frueher.isNotEmpty) 'früher ${frueher.map(formatID).join(', ')}',
     ].where((e) => e.isNotEmpty).join('  ·  ');
-    return GestureDetector(
+    final grau = Theme.of(context).hintColor;
+    return InkWell(
       onDoubleTap: () => _verbinden(g),
       onSecondaryTap: () => _bearbeiten(g),
-      child: ListTile(
-        dense: true,
-        leading: Icon(Icons.circle,
-            size: 12, color: online ? Colors.green : Colors.grey),
-        title: Row(children: [
-          Flexible(
-            child: Text(name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontWeight: online ? FontWeight.w600 : FontWeight.normal)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Row(children: [
+          Opacity(
+            opacity: online ? 1 : 0.45,
+            child: getPlatformImage(_plattform(g), size: 18),
           ),
-          if (neu)
-            Container(
-              margin: const EdgeInsets.only(left: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                  color: Colors.orange, borderRadius: BorderRadius.circular(3)),
-              child: const Text('NEU',
-                  style: TextStyle(color: Colors.white, fontSize: 10)),
+          const SizedBox(width: 6),
+          Icon(Icons.circle,
+              size: 8, color: online ? Colors.green : Colors.grey.shade400),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight:
+                                online ? FontWeight.w600 : FontWeight.normal,
+                            color: online ? null : grau)),
+                  ),
+                  if (neu)
+                    Container(
+                      margin: const EdgeInsets.only(left: 5),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                      decoration: BoxDecoration(
+                          color: Colors.orange,
+                          borderRadius: BorderRadius.circular(3)),
+                      child: const Text('NEU',
+                          style: TextStyle(color: Colors.white, fontSize: 9)),
+                    ),
+                ]),
+                Text(unter,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: grau)),
+              ],
             ),
-        ]),
-        subtitle: Text(unter, overflow: TextOverflow.ellipsis),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(
-            tooltip: 'Gruppe und Name',
-            icon: const Icon(Icons.edit, size: 18),
-            onPressed: () => _bearbeiten(g),
           ),
-          IconButton(
-            tooltip: 'Verbinden',
-            icon: const Icon(Icons.arrow_forward, size: 18),
-            onPressed: () => _verbinden(g),
+          InkWell(
+            onTap: () => _bearbeiten(g),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.edit, size: 15, color: grau),
+            ),
+          ),
+          InkWell(
+            onTap: () => _verbinden(g),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.arrow_forward, size: 15, color: grau),
+            ),
           ),
         ]),
       ),
     );
   }
 
-  List<Widget> _abschnitt(String titel, List<Map<String, dynamic>> liste) {
-    if (liste.isEmpty) return [];
-    final out = <Widget>[
-      Padding(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-        child: Text('$titel (${liste.length})',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+  // Auswahl links: '' = alle, '\u0000ohne' = ohne Gruppe, sonst Gruppenname
+  String _auswahl = '';
+  static const _ohne = '\u0000ohne';
+
+  Widget _gruppeEintrag(String key, String titel, int online, int gesamt) {
+    final aktiv = _auswahl == key;
+    return InkWell(
+      onTap: () => setState(() => _auswahl = key),
+      child: Container(
+        color: aktiv ? Theme.of(context).highlightColor : null,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(children: [
+          Expanded(
+            child: Text(titel,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: aktiv ? FontWeight.w600 : FontWeight.normal)),
+          ),
+          Text(online > 0 ? '$online/$gesamt' : '$gesamt',
+              style: TextStyle(
+                  fontSize: 11,
+                  color: online > 0
+                      ? Colors.green
+                      : Theme.of(context).hintColor)),
+        ]),
       ),
-    ];
-    final nachGruppe = <String, List<Map<String, dynamic>>>{};
-    for (final g in liste) {
-      final k = (g['gruppe'] ?? '').toString();
-      nachGruppe.putIfAbsent(k, () => []).add(g);
-    }
-    final schluessel = nachGruppe.keys.toList()
-      ..sort((a, b) {
-        if (a.isEmpty) return 1;
-        if (b.isEmpty) return -1;
-        return a.toLowerCase().compareTo(b.toLowerCase());
-      });
-    for (final k in schluessel) {
-      out.add(Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 8, 2),
-        child: Text(k.isEmpty ? 'Ohne Gruppe' : k,
-            style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: Theme.of(context).hintColor)),
-      ));
-      out.addAll(nachGruppe[k]!.map(_zeile));
-    }
-    return out;
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final sichtbar = _geraete.where(_passt).toList();
+    final namen = <String>{
+      ..._gruppen,
+      ..._geraete
+          .map((g) => (g['gruppe'] ?? '').toString())
+          .where((e) => e.isNotEmpty)
+    }.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    int on(Iterable<Map<String, dynamic>> l) =>
+        l.where((g) => g['online'] == true).length;
+    List<Map<String, dynamic>> inGruppe(String k) => _geraete
+        .where((g) => (g['gruppe'] ?? '').toString() == k)
+        .toList();
+    final ohne = inGruppe('');
+    if (_auswahl != '' && _auswahl != _ohne && !namen.contains(_auswahl)) {
+      _auswahl = '';
+    }
+    final basis = _auswahl == ''
+        ? _geraete
+        : inGruppe(_auswahl == _ohne ? '' : _auswahl);
+    final sichtbar = basis.where(_passt).toList();
     final online = sichtbar.where((g) => g['online'] == true).toList();
     final offline = sichtbar.where((g) => g['online'] != true).toList();
-    return Column(
+    final grau = Theme.of(context).hintColor;
+
+    final links = SizedBox(
+      width: 170,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+            child: SizedBox(
+              height: 28,
+              child: TextField(
+                controller: _sucheCtrl,
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  prefixIcon: Icon(Icons.search, size: 15),
+                  prefixIconConstraints:
+                      BoxConstraints(minWidth: 24, minHeight: 20),
+                  hintText: 'Suchen',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _suche = v.trim()),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(children: [
+              _gruppeEintrag('', 'Alle', on(_geraete), _geraete.length),
+              const Divider(height: 6),
+              ...namen.map((n) {
+                final l = inGruppe(n);
+                return _gruppeEintrag(n, n, on(l), l.length);
+              }),
+              if (ohne.isNotEmpty) ...[
+                const Divider(height: 6),
+                _gruppeEintrag(_ohne, 'Ohne Gruppe', on(ohne), ohne.length),
+              ],
+            ]),
+          ),
+        ],
+      ),
+    );
+
+    final rechts = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
+          const SizedBox(width: 6),
           Expanded(
-            child: TextField(
-              controller: _sucheCtrl,
-              decoration: const InputDecoration(
-                isDense: true,
-                prefixIcon: Icon(Icons.search, size: 18),
-                hintText: 'Suchen (Name, Gruppe, ID, Benutzer)',
-              ),
-              onChanged: (v) => setState(() => _suche = v.trim()),
-            ),
+            child: Text(
+                _auswahl == ''
+                    ? 'Alle Geräte'
+                    : (_auswahl == _ohne ? 'Ohne Gruppe' : _auswahl),
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
           ),
-          const SizedBox(width: 8),
-          Text('${_geraete.where((g) => g['online'] == true).length} online'
-              ' von ${_geraete.length}'),
+          Text('${online.length} online',
+              style: const TextStyle(fontSize: 12, color: Colors.green)),
           IconButton(
             tooltip: 'Aktualisieren',
+            iconSize: 16,
+            visualDensity: VisualDensity.compact,
             icon: _laedt
                 ? const SizedBox(
-                    width: 16,
-                    height: 16,
+                    width: 14,
+                    height: 14,
                     child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh, size: 18),
+                : const Icon(Icons.refresh),
             onPressed: _laden,
           ),
         ]),
         if (_fehler != null)
           Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(6),
             child: Text(_fehler!, style: const TextStyle(color: Colors.red)),
           ),
         Expanded(
-          child: ListView(
-            children: [
-              ..._abschnitt('Online', online),
-              ..._abschnitt('Offline', offline),
-              if (sichtbar.isEmpty && _fehler == null && !_laedt)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Keine Geräte gefunden.'),
-                ),
-            ],
-          ),
+          child: ListView(children: [
+            ...online.map(_zeile),
+            if (online.isNotEmpty && offline.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+                child: Text('Offline (${offline.length})',
+                    style: TextStyle(fontSize: 11, color: grau)),
+              ),
+            ...offline.map(_zeile),
+            if (sichtbar.isEmpty && _fehler == null && !_laedt)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('Keine Geräte gefunden.'),
+              ),
+          ]),
         ),
+      ],
+    );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        links,
+        const VerticalDivider(width: 1),
+        Expanded(child: rechts),
       ],
     );
   }

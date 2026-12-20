@@ -39,9 +39,10 @@ class PeerTabModel with ChangeNotifier {
   ];
   List<bool> isEnabled = List.from([
     true,
-    true,
+    // elvs (16.5.1): favourites and address book are not used on the technician desktop
+    !isDesktop,
     !isWeb && bind.mainGetLocalOption(key: "disable-discovery-panel") != "Y",
-    !(bind.isDisableAb() || bind.isDisableAccount()),
+    !isDesktop && !(bind.isDisableAb() || bind.isDisableAccount()),
     isDesktop || !(bind.isDisableGroupPanel() || bind.isDisableAccount()),
   ]);
   final List<bool> _isVisible = List.filled(maxTabCount, true, growable: false);
