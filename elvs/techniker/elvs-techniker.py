@@ -89,6 +89,9 @@ class _Sperre:
 
 LOCK = _Sperre()
 FEHLER_TAG_LISTE = []  # zeitpunkte falscher Codes (oeffentlich), 24 Std.
+FEHLER_INTERN = {}     # 16.7.1: ip -> [zeitpunkte] falscher Codes am internen Zugang
+FEHLER_INTERN_JE_IP = 5          # je IP in 10 Min.
+FEHLER_INTERN_STUNDE = 20        # insgesamt je Stunde
 FEHLER = {}  # ip -> [zeitpunkte]
 FERN_GUELTIG = 120                   # Fernfreigabe: so lange darf der Kunden-Client nachfragen
 FERN = {}  # (ziel, von, sitzung) -> {"techniker", "bis"}
@@ -215,6 +218,17 @@ def aufraeumen(geraete, jetzt):
     for h in weg:
         del geraete[h]
     return bool(weg)
+
+
+def zu_viele_fehler_intern(ip, jetzt):
+    """16.7.1 (Nachpruefung): auch am internen Zugang darf niemand Codes durchprobieren."""
+    for k in list(FEHLER_INTERN):
+        FEHLER_INTERN[k] = [t for t in FEHLER_INTERN[k] if jetzt - t < 3600]
+        if not FEHLER_INTERN[k]:
+            del FEHLER_INTERN[k]
+    je_ip = [t for t in FEHLER_INTERN.get(ip, []) if jetzt - t < FEHLER_FENSTER]
+    gesamt = sum(len(v) for v in FEHLER_INTERN.values())
+    return len(je_ip) >= FEHLER_INTERN_JE_IP or gesamt >= FEHLER_INTERN_STUNDE
 
 
 def zu_viele_fehler(ip, jetzt):
@@ -450,12 +464,16 @@ def freischalten(daten, ip):
     if dauerhaft and not intern:
         return 403, {"ok": False, "fehler": "Dauerhaft vertrauen geht nur im eigenen Netz oder ueber VPN."}
     with LOCK:
-        if not intern and zu_viele_fehler(ip, jetzt):
+        if (zu_viele_fehler_intern(ip, jetzt) if intern else zu_viele_fehler(ip, jetzt)):
             return 429, {"ok": False, "fehler": "Zu viele falsche Codes. Bitte spaeter noch einmal versuchen."}
         techniker = laden("techniker.json")
         name = techniker_zum_code(techniker, text(daten.get("code"), 6))
         if not name:
-            if not intern:
+            if intern:
+                FEHLER_INTERN.setdefault(ip, []).append(jetzt)
+                if sum(len(v) for v in FEHLER_INTERN.values()) == FEHLER_INTERN_STUNDE:
+                    _warnung("%d falsche Codes in einer Stunde (intern)" % FEHLER_INTERN_STUNDE)
+            else:
                 FEHLER.setdefault(ip, []).append(jetzt)
                 FEHLER_TAG_LISTE.append(jetzt)
                 if len(FEHLER_TAG_LISTE) in (FEHLER_TAG // 2, FEHLER_TAG):
@@ -672,7 +690,8 @@ class Handler(BaseHTTPRequestHandler):
         daten.pop("_intern", None)
         if intern:
             daten["_intern"] = True
-        ip = self.headers.get("X-Real-IP") or self.client_address[0]
+        # nur nginx (oeffentlich) setzt X-Real-IP; am internen Zugang zaehlt die echte Adresse
+        ip = self.client_address[0] if intern else (self.headers.get("X-Real-IP") or self.client_address[0])
         try:
             code, inhalt = f(daten, ip)
         except Exception as e:  # nie Details nach aussen
@@ -683,6 +702,13 @@ class Handler(BaseHTTPRequestHandler):
 
 class InternHandler(Handler):
     intern = True
+
+    def handle(self):
+        # TLS-Handshake erst hier (im eigenen Thread, mit Zeitgrenze); Fehler nur kurz melden
+        try:
+            super().handle()
+        except (ssl.SSLError, OSError) as e:
+            sys.stderr.write("intern: Verbindung von %s abgebrochen (%s)\n" % (self.client_address[0], type(e).__name__))
 
     def do_GET(self):
         self.antwort(404, {"ok": False})

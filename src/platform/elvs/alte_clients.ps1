@@ -4,7 +4,8 @@
 param([string]$eigen)
 $eigen = $eigen.Trim('"').TrimEnd('\').ToLower()
 if (-not $eigen) { exit 1 }
-$log = Join-Path $env:ProgramData 'Elvs-IT-Support\aufraeumen.log'
+# 16.7: Log im Dienstprofil (nur SYSTEM/Administratoren), nicht in ProgramData
+$log = Join-Path $env:SystemRoot 'System32\config\systemprofile\AppData\Roaming\Elvs-IT-Support\aufraeumen.log'
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 # 16.7 (Pruefung C7): nie ueber eine umgeleitete Stelle (Junction/Symlink) schreiben
 foreach ($x in @((Split-Path $log), $log)) {
