@@ -65,31 +65,20 @@ fn intern_url() -> String {
 }
 
 fn request_intern(action: &'static str, body: serde_json::Value) -> Result<serde_json::Value, String> {
-    let url = format!("{}{}", intern_url(), action);
-    let handle = std::thread::spawn(move || {
-        crate::post_request_sync(url, body.to_string(), "Content-Type: application/json")
-    });
-    let text = match handle.join() {
-        Ok(Ok(text)) => text,
-        _ => return Err("Nur im eigenen Netz oder über VPN erreichbar".to_owned()),
-    };
-    serde_json::from_str::<serde_json::Value>(&text)
-        .map_err(|_| "Unerwartete Antwort vom Server".to_owned())
+    // elvs (16.5.2, A2): only signed answers from the own server count.
+    match crate::elvs_signed::post(&intern_url(), action, body) {
+        Ok(v) => Ok(v),
+        Err(crate::elvs_signed::Fehler::Netz(_)) => {
+            Err("Nur im eigenen Netz oder über VPN erreichbar".to_owned())
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// POST to the server in a thread of its own (post_request_sync starts its own runtime).
 fn request(action: &'static str, body: serde_json::Value) -> Result<serde_json::Value, String> {
-    let url = format!("{}{}", base_url(), action);
-    let handle = std::thread::spawn(move || {
-        crate::post_request_sync(url, body.to_string(), "Content-Type: application/json")
-    });
-    let text = match handle.join() {
-        Ok(Ok(text)) => text,
-        Ok(Err(e)) => return Err(format!("Server nicht erreichbar: {}", e)),
-        Err(_) => return Err("Server nicht erreichbar".to_owned()),
-    };
-    serde_json::from_str::<serde_json::Value>(&text)
-        .map_err(|_| "Unerwartete Antwort vom Server".to_owned())
+    // elvs (16.5.2, A2): strict HTTPS without TCP-proxy fallback, answers must be signed.
+    crate::elvs_signed::post(&base_url(), action, body).map_err(|e| e.to_string())
 }
 
 fn answer_error(v: &serde_json::Value) -> String {

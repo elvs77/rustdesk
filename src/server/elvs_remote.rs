@@ -14,12 +14,12 @@ use std::time::Duration;
 
 const ATTEMPTS: usize = 2;
 const RETRY_AFTER: Duration = Duration::from_millis(1200);
-const TIMEOUT: Duration = Duration::from_secs(3);
+const TIMEOUT: Duration = Duration::from_secs(6);
 
-fn url() -> String {
+fn base_url() -> String {
     let server = option_env!("RENDEZVOUS_SERVER").unwrap_or("support.elvs.it");
     let host = server.split(':').next().unwrap_or(server).trim();
-    format!("https://{}/elvs/techniker/einlass", host)
+    format!("https://{}/elvs/techniker/", host)
 }
 
 fn session_hash(session_id: u64) -> String {
@@ -29,20 +29,15 @@ fn session_hash(session_id: u64) -> String {
     hex::encode(h.finalize())
 }
 
-async fn ask_once(body: &str) -> bool {
-    // elvs (16.3.1): same HTTP path as the technician side (own thread with its own runtime),
-    // which reaches the server; the async call from the connection task never arrived there.
-    let url = url();
-    let body = body.to_owned();
-    let request = tokio::task::spawn_blocking(move || {
-        crate::post_request_sync(url, body, "Content-Type: application/json")
-    });
+async fn ask_once(body: &serde_json::Value) -> bool {
+    // elvs (16.5.2, A2): strict HTTPS, no TCP-proxy fallback, answer must be signed by ovhvm25.
+    let base = base_url();
+    let body = body.clone();
+    let request =
+        tokio::task::spawn_blocking(move || crate::elvs_signed::post(&base, "einlass", body));
     match tokio::time::timeout(TIMEOUT, request).await {
-        Ok(Ok(Ok(text))) => {
-            let ok = serde_json::from_str::<serde_json::Value>(&text)
-                .ok()
-                .and_then(|v| v.get("ok").and_then(|o| o.as_bool()))
-                == Some(true);
+        Ok(Ok(Ok(v))) => {
+            let ok = v.get("ok").and_then(|o| o.as_bool()) == Some(true);
             log::info!("elvs: Fernfreigabe geprüft, Antwort: {}", if ok { "ja" } else { "nein" });
             ok
         }
@@ -77,8 +72,7 @@ pub async fn check(peer_id: &str, session_id: u64) -> bool {
         "ziel": Config::get_id(),
         "von": peer_id,
         "sitzung": session_hash(session_id),
-    })
-    .to_string();
+    });
     for attempt in 0..ATTEMPTS {
         if attempt > 0 {
             tokio::time::sleep(RETRY_AFTER).await;
