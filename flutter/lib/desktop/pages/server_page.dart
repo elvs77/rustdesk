@@ -1043,7 +1043,7 @@ class _CmControlPanel extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
               'Freigabe aktiv: Nach Abmelden, Benutzerwechsel oder Neustart darf sich '
-              'der Techniker 15 Minuten lang ohne erneute Bestätigung wieder verbinden. '
+              'der Techniker 10 Minuten lang ohne erneute Bestätigung wieder verbinden. '
               '\u201eTrennen\u201c beendet die Freigabe sofort.',
               style: const TextStyle(fontSize: 11, color: Colors.grey),
               textAlign: TextAlign.center,

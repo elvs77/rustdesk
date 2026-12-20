@@ -1023,8 +1023,8 @@ class FfiModel with ChangeNotifier {
         final elapsed =
             DateTime.now().difference(_offlineReconnectStartTime!).inSeconds;
         // elvs (build 15): keep trying for as long as the customer's approval lasts
-        // (15 minutes after the drop), so a restart with updates comes back on its own.
-        if (elapsed < 15 * 60) {
+        // (10 minutes after the drop since 16.7.1), so a restart with updates comes back on its own.
+        if (elapsed < 10 * 60) {
           return true;
         }
       }

@@ -23,7 +23,7 @@ use std::{
 };
 
 /// How long an approval stays valid after the connection dropped.
-pub const GRANT_MINUTES: u64 = 15;
+pub const GRANT_MINUTES: u64 = 10; // elvs (16.7.1): 10 instead of 15 (Elvis: updates take 5 to 8 minutes)
 const GRANT_SECS: u64 = GRANT_MINUTES * 60;
 /// How often a running connection renews its approval on disk.
 const RENEW_EVERY_SECS: u64 = 30;
