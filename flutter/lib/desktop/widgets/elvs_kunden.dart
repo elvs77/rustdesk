@@ -272,31 +272,33 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
     );
   }
 
-  // Auswahl links: '' = alle, '\u0000ohne' = ohne Gruppe, sonst Gruppenname
-  String _auswahl = '';
+  // Aufgeklappte Gruppen; '\u0000ohne' = ohne Gruppe
+  final Set<String> _offen = {};
   static const _ohne = '\u0000ohne';
 
-  Widget _gruppeEintrag(String key, String titel, int online, int gesamt) {
-    final aktiv = _auswahl == key;
+  Widget _gruppeKopf(String key, String titel, int online, int gesamt) {
+    final offen = _offen.contains(key) || _suche.isNotEmpty;
     return InkWell(
-      onTap: () => setState(() => _auswahl = key),
-      child: Container(
-        color: aktiv ? Theme.of(context).highlightColor : null,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      onTap: () => setState(() {
+        if (!_offen.remove(key)) _offen.add(key);
+      }),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
         child: Row(children: [
+          Icon(offen ? Icons.arrow_drop_down : Icons.arrow_right, size: 20),
           Expanded(
             child: Text(titel,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: aktiv ? FontWeight.w600 : FontWeight.normal)),
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           ),
-          Text(online > 0 ? '$online/$gesamt' : '$gesamt',
+          Text(online > 0 ? '$online/$gesamt online' : '$gesamt',
               style: TextStyle(
                   fontSize: 11,
                   color: online > 0
                       ? Colors.green
                       : Theme.of(context).hintColor)),
+          const SizedBox(width: 6),
         ]),
       ),
     );
@@ -311,83 +313,69 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
           .where((e) => e.isNotEmpty)
     }.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    int on(Iterable<Map<String, dynamic>> l) =>
-        l.where((g) => g['online'] == true).length;
-    List<Map<String, dynamic>> inGruppe(String k) => _geraete
-        .where((g) => (g['gruppe'] ?? '').toString() == k)
-        .toList();
-    final ohne = inGruppe('');
-    if (_auswahl != '' && _auswahl != _ohne && !namen.contains(_auswahl)) {
-      _auswahl = '';
+    final sichtbar = _geraete.where(_passt).toList();
+    List<Map<String, dynamic>> inGruppe(String k) {
+      final l = sichtbar
+          .where((g) => (g['gruppe'] ?? '').toString() == k)
+          .toList();
+      l.sort((a, b) {
+        final ao = a['online'] == true ? 0 : 1;
+        final bo = b['online'] == true ? 0 : 1;
+        if (ao != bo) return ao - bo;
+        return (a['name'] ?? '')
+            .toString()
+            .toLowerCase()
+            .compareTo((b['name'] ?? '').toString().toLowerCase());
+      });
+      return l;
     }
-    final basis = _auswahl == ''
-        ? _geraete
-        : inGruppe(_auswahl == _ohne ? '' : _auswahl);
-    final sichtbar = basis.where(_passt).toList();
-    final online = sichtbar.where((g) => g['online'] == true).toList();
-    final offline = sichtbar.where((g) => g['online'] != true).toList();
-    final grau = Theme.of(context).hintColor;
 
-    final links = SizedBox(
-      width: 170,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
-            child: SizedBox(
-              height: 28,
-              child: TextField(
-                controller: _sucheCtrl,
-                style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  prefixIcon: Icon(Icons.search, size: 15),
-                  prefixIconConstraints:
-                      BoxConstraints(minWidth: 24, minHeight: 20),
-                  hintText: 'Suchen',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (v) => setState(() => _suche = v.trim()),
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView(children: [
-              _gruppeEintrag('', 'Alle', on(_geraete), _geraete.length),
-              const Divider(height: 6),
-              ...namen.map((n) {
-                final l = inGruppe(n);
-                return _gruppeEintrag(n, n, on(l), l.length);
-              }),
-              if (ohne.isNotEmpty) ...[
-                const Divider(height: 6),
-                _gruppeEintrag(_ohne, 'Ohne Gruppe', on(ohne), ohne.length),
-              ],
-            ]),
-          ),
-        ],
-      ),
-    );
+    final inhalt = <Widget>[];
+    void gruppe(String key, String titel, List<Map<String, dynamic>> l) {
+      if (l.isEmpty && (_suche.isNotEmpty || key == _ohne)) return;
+      final online = l.where((g) => g['online'] == true).length;
+      inhalt.add(_gruppeKopf(key, titel, online, l.length));
+      if (_offen.contains(key) || _suche.isNotEmpty) {
+        inhalt.addAll(l.map((g) => Padding(
+              padding: const EdgeInsets.only(left: 14),
+              child: _zeile(g),
+            )));
+      }
+    }
 
-    final rechts = Column(
+    for (final n in namen) {
+      gruppe(n, n, inGruppe(n));
+    }
+    gruppe(_ohne, 'Ohne Gruppe', inGruppe(''));
+    final alleOnline = _geraete.where((g) => g['online'] == true).length;
+
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-                _auswahl == ''
-                    ? 'Alle Geräte'
-                    : (_auswahl == _ohne ? 'Ohne Gruppe' : _auswahl),
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          SizedBox(
+            width: 190,
+            height: 28,
+            child: TextField(
+              controller: _sucheCtrl,
+              style: const TextStyle(fontSize: 12),
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                prefixIcon: Icon(Icons.search, size: 15),
+                prefixIconConstraints:
+                    BoxConstraints(minWidth: 24, minHeight: 20),
+                hintText: 'Suchen',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (v) => setState(() => _suche = v.trim()),
+            ),
           ),
-          Text('${online.length} online',
-              style: const TextStyle(fontSize: 12, color: Colors.green)),
+          const Spacer(),
+          Text('$alleOnline online von ${_geraete.length}',
+              style: TextStyle(
+                  fontSize: 12, color: Theme.of(context).hintColor)),
           IconButton(
             tooltip: 'Aktualisieren',
             iconSize: 16,
@@ -408,30 +396,14 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
           ),
         Expanded(
           child: ListView(children: [
-            ...online.map(_zeile),
-            if (online.isNotEmpty && offline.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
-                child: Text('Offline (${offline.length})',
-                    style: TextStyle(fontSize: 11, color: grau)),
-              ),
-            ...offline.map(_zeile),
-            if (sichtbar.isEmpty && _fehler == null && !_laedt)
+            ...inhalt,
+            if (inhalt.isEmpty && _fehler == null && !_laedt)
               const Padding(
                 padding: EdgeInsets.all(12),
                 child: Text('Keine Geräte gefunden.'),
               ),
           ]),
         ),
-      ],
-    );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        links,
-        const VerticalDivider(width: 1),
-        Expanded(child: rechts),
       ],
     );
   }
