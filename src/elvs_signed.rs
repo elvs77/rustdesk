@@ -35,7 +35,7 @@ const TIMEOUT: Duration = Duration::from_secs(12);
 /// elvs (16.7, Pruefung C2): eigene CA des internen Zugangs (ovhvm25, 172.16.74.34:21121). Der
 /// interne Weg nimmt nur Server mit einem Zertifikat dieser CA an; der CA-Schluessel ist geloescht.
 /// Auf ovhvm25: `elvs-techniker.py intern-zertifikat` zeigt die Pruefsumme.
-const INTERN_CA: &str = "CA_PLATZHALTER";
+const INTERN_CA: &str = "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVWgAwIBAgIUck2GHqESGjliN5sue+y9Po9XATgwCgYIKoZIzj0EAwIw\nJTEjMCEGA1UEAwwaZWx2cyBGZXJud2FydHVuZyBpbnRlcm4gQ0EwHhcNMjYxMjIw\nMjI0NzA4WhcNMzYxMjE3MjI0NzA4WjAlMSMwIQYDVQQDDBplbHZzIEZlcm53YXJ0\ndW5nIGludGVybiBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABDSHwmm9cKWd\nLI42gfRWHFL6KRhI5YSzWILiGzZG7R6X1CmMH3liIu4BSbgW+/cOBA8PLQFa5EUD\n7175isTIZSSjYzBhMB0GA1UdDgQWBBTTyuyQ2eMhPzm/jTAgb6abEMCltDAfBgNV\nHSMEGDAWgBTTyuyQ2eMhPzm/jTAgb6abEMCltDAPBgNVHRMBAf8EBTADAQH/MA4G\nA1UdDwEB/wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA0S33PXV+NnOCm5fmE5xW\nvrv6a7x5lo7G5LiJans2pnsCIQDvhZAzHSiRgdFRH7AYpVkEMDAKvAl1mRykl7IZ\nJzZoUA==\n-----END CERTIFICATE-----\n";
 
 fn public_key() -> Option<sign::PublicKey> {
     let raw = base64::decode(ANTWORT_SCHLUESSEL.trim(), base64::Variant::Original).ok()?;
