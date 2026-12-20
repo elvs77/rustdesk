@@ -23,12 +23,15 @@ DATEN/antwort-schluessel.pem; der oeffentliche ist fest in den Client gebaut.
 """
 
 import base64
+import fcntl
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
+import ssl
 import struct
 import subprocess
 import sys
@@ -44,16 +47,48 @@ PORT = int(os.environ.get("ELVS_TECHNIKER_PORT", "21120"))
 PFAD = "/elvs/techniker/"
 # 16.5: Kundenliste nur intern (Heimnetz/VPN ueber den IPsec-Tunnel), nie ueber das oeffentliche nginx
 INTERN = os.environ.get("ELVS_TECHNIKER_INTERN", "172.16.74.34:21121")
-NUR_INTERN = ("kunden", "gruppe", "notiz", "bericht")
+NUR_INTERN = ("kunden", "gruppe", "notiz", "bericht", "fernfreigabe", "liste")
+# 16.7 (Pruefung C1): ueber den internen Zugang (Heimnetz/VPN, TLS mit eigenem Zertifikat) geht
+# alles ausser "einlass" (das fragt nur der Kunden-Client, oeffentlich). Oeffentlich gibt es nur
+# eine kurze Freischaltung (Kunden-PC); "dauerhaft vertrauen" und Fernfreigabe nur intern.
+NICHT_INTERN = ("einlass",)
 
 DAUERHAFT_INAKTIV = 30 * 24 * 3600   # vertrauenswuerdiger Computer faellt nach 30 Tagen ohne Nutzung raus
 KURZ_INAKTIV = 30 * 60               # Kunden-PC: Token verfaellt 30 Min. nach der letzten Pruefung
 KURZ_HOECHSTENS = 12 * 3600          # Kunden-PC: spaetestens nach 12 Std.
 FEHLER_JE_IP = 5                     # falsche Codes je IP in 10 Min.
 FEHLER_GESAMT = 30                   # falsche Codes insgesamt in 10 Min.
+FEHLER_TAG = 100                     # 16.7 (C3): falsche Codes oeffentlich in 24 Std., danach oeffentlich gesperrt
 FEHLER_FENSTER = 600
 
-LOCK = threading.Lock()
+class _Sperre:
+    """16.7 (C7): Thread-Sperre plus Dateisperre, damit Konsole und Dienst sich nicht ueberschreiben."""
+
+    def __init__(self):
+        self._t = threading.RLock()
+        self._f = None
+        self._tiefe = 0
+
+    def __enter__(self):
+        self._t.acquire()
+        if self._tiefe == 0:
+            os.makedirs(DATEN, mode=0o700, exist_ok=True)
+            self._f = open(os.path.join(DATEN, ".sperre"), "a")
+            fcntl.flock(self._f, fcntl.LOCK_EX)
+        self._tiefe += 1
+        return self
+
+    def __exit__(self, *a):
+        self._tiefe -= 1
+        if self._tiefe == 0 and self._f:
+            fcntl.flock(self._f, fcntl.LOCK_UN)
+            self._f.close()
+            self._f = None
+        self._t.release()
+
+
+LOCK = _Sperre()
+FEHLER_TAG_LISTE = []  # zeitpunkte falscher Codes (oeffentlich), 24 Std.
 FEHLER = {}  # ip -> [zeitpunkte]
 FERN_GUELTIG = 120                   # Fernfreigabe: so lange darf der Kunden-Client nachfragen
 FERN = {}  # (ziel, von, sitzung) -> {"techniker", "bis"}
@@ -76,9 +111,14 @@ def laden(name):
 def speichern(name, daten):
     os.makedirs(DATEN, mode=0o700, exist_ok=True)
     tmp = _pfad(name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    # 16.7 (C7): nie einem Symlink folgen (Import-Skript laeuft als root)
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(daten, f, ensure_ascii=False, indent=1)
-    os.chmod(tmp, 0o600)
     os.replace(tmp, _pfad(name))
 
 
@@ -178,6 +218,9 @@ def aufraeumen(geraete, jetzt):
 
 
 def zu_viele_fehler(ip, jetzt):
+    FEHLER_TAG_LISTE[:] = [t for t in FEHLER_TAG_LISTE if jetzt - t < 24 * 3600]
+    if len(FEHLER_TAG_LISTE) >= FEHLER_TAG:
+        return True
     for k in list(FEHLER):
         FEHLER[k] = [t for t in FEHLER[k] if jetzt - t < FEHLER_FENSTER]
         if not FEHLER[k]:
@@ -400,14 +443,25 @@ def bericht(daten, ip):
 
 def freischalten(daten, ip):
     jetzt = int(time.time())
+    intern = daten.get("_intern") is True
+    dauerhaft = bool(daten.get("dauerhaft"))
+    # 16.7 (C1): "dauerhaft vertrauen" nur ueber den internen Zugang; vor dem Code pruefen,
+    # damit ein Code dabei nicht verbraucht wird.
+    if dauerhaft and not intern:
+        return 403, {"ok": False, "fehler": "Dauerhaft vertrauen geht nur im eigenen Netz oder ueber VPN."}
     with LOCK:
-        if zu_viele_fehler(ip, jetzt):
-            return 429, {"ok": False, "fehler": "Zu viele falsche Codes. Bitte 10 Minuten warten."}
+        if not intern and zu_viele_fehler(ip, jetzt):
+            return 429, {"ok": False, "fehler": "Zu viele falsche Codes. Bitte spaeter noch einmal versuchen."}
         techniker = laden("techniker.json")
         name = techniker_zum_code(techniker, text(daten.get("code"), 6))
         if not name:
-            FEHLER.setdefault(ip, []).append(jetzt)
-            _fern_protokoll("FALSCHER CODE von %s (Name %s)" % (ip, text(daten.get("name"), 60).replace("\n", " ")))
+            if not intern:
+                FEHLER.setdefault(ip, []).append(jetzt)
+                FEHLER_TAG_LISTE.append(jetzt)
+                if len(FEHLER_TAG_LISTE) in (FEHLER_TAG // 2, FEHLER_TAG):
+                    _warnung("%d falsche Codes in 24 Std. (oeffentlich)" % len(FEHLER_TAG_LISTE))
+            _fern_protokoll("FALSCHER CODE von %s%s (Name %s)" % (
+                ip, " intern" if intern else "", text(daten.get("name"), 60).replace("\n", " ")))
             return 403, {"ok": False, "fehler": "Der Code stimmt nicht oder wurde schon benutzt. Bitte den naechsten Code nehmen."}
         speichern("techniker.json", techniker)
         geraete = laden("geraete.json")
@@ -417,7 +471,7 @@ def freischalten(daten, ip):
             "techniker": name,
             "name": text(daten.get("name"), 60) or "Computer",
             "geraet": text(daten.get("geraet"), 40),
-            "dauerhaft": bool(daten.get("dauerhaft")),
+            "dauerhaft": dauerhaft,
             "erstellt": jetzt,
             "zuletzt": jetzt,
         }
@@ -453,6 +507,8 @@ def liste(daten, ip):
             speichern("geraete.json", geraete)
         if not g:
             return 403, {"ok": False, "fehler": "Freischaltung nicht mehr gueltig."}
+        if not g.get("dauerhaft"):  # 16.7 (C6)
+            return 403, {"ok": False, "fehler": "Nur auf dauerhaft vertrauten Techniker-Computern."}
         computer = [
             {"id": k[:12], "name": v["name"], "geraet": v.get("geraet", ""), "zuletzt": v["zuletzt"], "dieser": k == h}
             for k, v in geraete.items()
@@ -468,8 +524,16 @@ def entfernen(daten, ip):
         geraete, h, g, _ = _eintrag(daten, jetzt)
         if not g:
             return 403, {"ok": False, "fehler": "Freischaltung nicht mehr gueltig."}
-        ziel = text(daten.get("id"), 12) or h[:12]
-        treffer = [k for k, v in geraete.items() if k.startswith(ziel) and v["techniker"] == g["techniker"]]
+        ziel = text(daten.get("id"), 12)
+        if not ziel:
+            treffer = [h]  # sich selbst abmelden geht mit jeder Freischaltung
+        else:
+            # 16.7 (C6): andere Computer nur intern, nur vom dauerhaften Computer, nur volle 12 Zeichen
+            if daten.get("_intern") is not True or not g.get("dauerhaft"):
+                return 403, {"ok": False, "fehler": "Nur im eigenen Netz oder ueber VPN."}
+            if not re.fullmatch(r"[0-9a-f]{12}", ziel):
+                return 400, {"ok": False, "fehler": "Ungueltige Angabe."}
+            treffer = [k for k, v in geraete.items() if k.startswith(ziel) and v["techniker"] == g["techniker"]]
         for k in treffer:
             del geraete[k]
         speichern("geraete.json", geraete)
@@ -481,12 +545,23 @@ def _fern_aufraeumen(jetzt):
         del FERN[k]
 
 
-def _fern_protokoll(zeile):
+def _anhaengen(name, zeile):
     try:
-        with open(_pfad("fernfreigaben.log"), "a", encoding="utf-8") as f:
+        fd = os.open(_pfad(name), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + zeile.replace("\r", " ").replace("\n", " ") + "\n")
     except OSError:
         pass
+
+
+def _fern_protokoll(zeile):
+    _anhaengen("fernfreigaben.log", zeile)
+
+
+def _warnung(zeile):
+    """16.7 (C3): faellt im Selbsttest auf (warnungen.log) und steht im Journal."""
+    sys.stderr.write("WARNUNG %s\n" % zeile)
+    _anhaengen("warnungen.log", zeile)
 
 
 def fernfreigabe(daten, ip):
@@ -535,6 +610,7 @@ AKTIONEN = {"freischalten": freischalten, "pruefen": pruefen, "liste": liste, "e
 class Handler(BaseHTTPRequestHandler):
     server_version = "elvs-techniker"
     sys_version = ""
+    timeout = 10  # 16.7 (C7): keine endlos offenen Verbindungen
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s\n" % (self.headers.get("X-Real-IP", "-"), fmt % args))
@@ -554,6 +630,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.rstrip("/") == PFAD.rstrip("/"):
             return self.antwort(200, {"ok": True, "dienst": "elvs-techniker"})
+        if self.path == PFAD + "intern-ca.pem":  # oeffentliches Zertifikat, kein Geheimnis
+            try:
+                with open(_pfad(INTERN_CA), "rb") as f:
+                    roh = f.read()
+            except OSError:
+                return self.antwort(404, {"ok": False})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+            return
         self.antwort(404, {"ok": False})
 
     def do_POST(self):
@@ -562,7 +650,8 @@ class Handler(BaseHTTPRequestHandler):
         f = AKTIONEN.get(aktion)
         if not f:
             return self.antwort(404, {"ok": False})
-        if aktion in NUR_INTERN and not getattr(self, "intern", False):
+        intern = getattr(self, "intern", False)
+        if aktion in NUR_INTERN and not intern:
             return self.antwort(403, {"ok": False, "fehler": "Nur im eigenen Netz oder ueber VPN."})
         try:
             laenge = int(self.headers.get("Content-Length", "0"))
@@ -577,7 +666,12 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return self.antwort(400, {"ok": False})
         self.aktion = aktion
-        self.nonce = text(daten.get("nonce"), 64)
+        nonce = daten.get("nonce")
+        # 16.7 (C7): nur die Form, die der Client schickt
+        self.nonce = nonce if isinstance(nonce, str) and re.fullmatch(r"[0-9a-f]{32}", nonce) else ""
+        daten.pop("_intern", None)
+        if intern:
+            daten["_intern"] = True
         ip = self.headers.get("X-Real-IP") or self.client_address[0]
         try:
             code, inhalt = f(daten, ip)
@@ -595,7 +689,7 @@ class InternHandler(Handler):
 
     def do_POST(self):
         aktion = self.path[len(PFAD):].strip("/") if self.path.startswith(PFAD) else ""
-        if aktion not in NUR_INTERN:
+        if aktion not in AKTIONEN or aktion in NICHT_INTERN:
             return self.antwort(404, {"ok": False})
         super().do_POST()
 
@@ -604,12 +698,54 @@ def intern_starten():
     if not INTERN:
         return
     host, _, port = INTERN.rpartition(":")
+    # 16.7 (C2): nur noch TLS mit eigenem Zertifikat, das der Client fest kennt
+    if not (os.path.exists(_pfad(INTERN_ZERT)) and os.path.exists(_pfad(INTERN_SCHLUESSEL))):
+        sys.stderr.write("Interner Zugang nicht gestartet: Zertifikat fehlt (intern-zertifikat)\n")
+        return
     try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(_pfad(INTERN_ZERT), _pfad(INTERN_SCHLUESSEL))
         srv = ThreadingHTTPServer((host, int(port)), InternHandler)
-    except (OSError, ValueError) as e:
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
+    except (OSError, ValueError, ssl.SSLError) as e:
         sys.stderr.write("Interner Zugang %s nicht gestartet: %r\n" % (INTERN, e))
         return
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+INTERN_ZERT = "intern-zertifikat.pem"
+INTERN_SCHLUESSEL = "intern-schluessel.pem"
+INTERN_CA = "intern-ca.pem"
+
+
+def intern_zertifikat():
+    """Eigene kleine CA (Schluessel wird danach geloescht) und Server-Zertifikat fuer die interne IP."""
+    if os.path.exists(_pfad(INTERN_CA)):
+        print("Zertifikat gibt es schon. Zum Erneuern erst intern-*.pem loeschen.")
+    else:
+        ip = INTERN.rpartition(":")[0]
+        with tempfile.TemporaryDirectory() as d:
+            ca_key, csr, ext = os.path.join(d, "ca.key"), os.path.join(d, "s.csr"), os.path.join(d, "ext")
+            r = lambda *a: subprocess.run(list(a), check=True, capture_output=True)
+            r("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", ca_key)
+            r("openssl", "req", "-x509", "-new", "-key", ca_key, "-sha256", "-days", "3650",
+              "-subj", "/CN=elvs Fernwartung intern CA", "-addext", "basicConstraints=critical,CA:TRUE",
+              "-addext", "keyUsage=critical,keyCertSign", "-out", _pfad(INTERN_CA))
+            r("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", _pfad(INTERN_SCHLUESSEL))
+            os.chmod(_pfad(INTERN_SCHLUESSEL), 0o600)
+            r("openssl", "req", "-new", "-key", _pfad(INTERN_SCHLUESSEL), "-subj", "/CN=%s" % ip, "-out", csr)
+            with open(ext, "w") as f:
+                f.write("basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                        "extendedKeyUsage=serverAuth\nsubjectAltName=IP:%s\n" % ip)
+            r("openssl", "x509", "-req", "-in", csr, "-CA", _pfad(INTERN_CA), "-CAkey", ca_key,
+              "-CAcreateserial", "-days", "3650", "-sha256", "-extfile", ext, "-out", _pfad(INTERN_ZERT))
+        st = os.stat(DATEN)
+        for n in (INTERN_CA, INTERN_ZERT, INTERN_SCHLUESSEL):
+            os.chown(_pfad(n), st.st_uid, st.st_gid)
+        print("Angelegt. Der CA-Schluessel ist geloescht, neue Zertifikate kann niemand ausstellen.")
+    with open(_pfad(INTERN_CA), "rb") as f:
+        print("CA-Pruefsumme (sha256):", hashlib.sha256(f.read()).hexdigest()[:16])
 
 
 # --- Befehle --------------------------------------------------------------------------------
@@ -646,7 +782,15 @@ def neu(name):
     if s is None:
         sys.exit("Code passt nicht. Nichts gespeichert, bitte noch einmal.")
     techniker[name]["letzter_schritt"] = s
-    speichern("techniker.json", techniker)
+    with LOCK:  # 16.7 (C7): frisch lesen, nur die eigenen Aenderungen dazu
+        aktuell = laden("techniker.json")
+        if name in aktuell:
+            sys.exit("Den Techniker %s gibt es inzwischen schon." % name)
+        for n, t in techniker.items():
+            if n in aktuell and "letzter_schritt" in t:
+                aktuell[n]["letzter_schritt"] = max(aktuell[n].get("letzter_schritt", 0), t["letzter_schritt"])
+        aktuell[name] = techniker[name]
+        speichern("techniker.json", aktuell)
     print("Techniker %s angelegt." % name)
 
 
@@ -667,6 +811,11 @@ def zeige_liste():
 
 
 def entferne_techniker(name):
+    with LOCK:
+        _entferne_techniker(name)
+
+
+def _entferne_techniker(name):
     techniker = laden("techniker.json")
     if name not in techniker:
         sys.exit("Unbekannt: %s" % name)
@@ -678,6 +827,11 @@ def entferne_techniker(name):
 
 
 def entferne_computer(ziel):
+    with LOCK:
+        _entferne_computer(ziel)
+
+
+def _entferne_computer(ziel):
     geraete = laden("geraete.json")
     treffer = [h for h in geraete if ziel and h.startswith(ziel)]
     for h in treffer:
@@ -697,8 +851,13 @@ def cli_kunden():
 
 def cli_gruppe(computer, gruppe, name=None):
     """Zuordnung per Computername (ohne UUID-Kenntnis), z. B. fuer den ersten Import."""
-    gruppen = laden("gruppen.json")
     roh = api_geraete()
+    with LOCK:
+        _cli_gruppe(roh, computer, gruppe, name)
+
+
+def _cli_gruppe(roh, computer, gruppe, name):
+    gruppen = laden("gruppen.json")
     treffer = {geraete_schluessel(g) for g in roh if text(g.get("hostname"), 80).lower() == computer.lower()}
     if not treffer:
         treffer = {"h:" + computer.lower()}
@@ -733,6 +892,8 @@ def main(argv):
         cli_kunden()
     elif befehl == "gruppe" and len(argv) > 3:
         cli_gruppe(argv[2], argv[3], " ".join(argv[4:]) or None)
+    elif befehl == "intern-zertifikat":
+        intern_zertifikat()
     elif befehl == "antwort-schluessel":
         antwort_schluessel()
     elif befehl == "computer-entfernen" and len(argv) > 2:

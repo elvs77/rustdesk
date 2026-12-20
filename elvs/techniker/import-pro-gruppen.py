@@ -69,7 +69,7 @@ if "--schreiben" in sys.argv:
     et.speichern("gruppen.json", gruppen)
     import os, pwd
     u = pwd.getpwnam("elvs-techniker")
-    os.chown(et._pfad("gruppen.json"), u.pw_uid, u.pw_gid)
+    os.lchown(et._pfad("gruppen.json"), u.pw_uid, u.pw_gid)
     print("gespeichert")
 else:
     print("Probelauf, nichts gespeichert (mit --schreiben speichern)")
