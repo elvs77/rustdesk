@@ -37,10 +37,10 @@ class ElvsBericht {
   static void beiStart(FFI ffi, String peerId) {
     if (!isDesktop || ElvsTech.customerView()) return;
     () async {
-      for (var i = 0; i < 120 && !ffi.ffiModel.pi.isSet.isTrue; i++) {
+      for (var i = 0; i < 120 && !ffi.ffiModel.pi.isSet.value; i++) {
         await Future.delayed(const Duration(milliseconds: 500));
       }
-      if (!ffi.ffiModel.pi.isSet.isTrue) return;
+      if (!ffi.ffiModel.pi.isSet.value) return;
       _start[_k(ffi)] = DateTime.now();
       final r = await _anfrage('elvs-tech-notiz-holen:$peerId');
       final notiz = (r['notiz'] ?? '').toString().trim();
