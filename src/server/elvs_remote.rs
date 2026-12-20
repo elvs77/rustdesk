@@ -15,6 +15,31 @@ use std::time::Duration;
 const ATTEMPTS: usize = 2;
 const RETRY_AFTER: Duration = Duration::from_millis(1200);
 const TIMEOUT: Duration = Duration::from_secs(6);
+/// elvs (16.7, Pruefung C7): a stranger trying many connections must not make this computer
+/// ask the server for every attempt; at most this many checks per minute.
+const MAX_CHECKS_PER_MINUTE: usize = 20;
+
+lazy_static::lazy_static! {
+    static ref RECENT_CHECKS: std::sync::Mutex<std::collections::VecDeque<std::time::Instant>> =
+        Default::default();
+}
+
+fn within_rate() -> bool {
+    let Ok(mut recent) = RECENT_CHECKS.lock() else {
+        return false;
+    };
+    while recent
+        .front()
+        .is_some_and(|t| t.elapsed() > Duration::from_secs(60))
+    {
+        recent.pop_front();
+    }
+    if recent.len() >= MAX_CHECKS_PER_MINUTE {
+        return false;
+    }
+    recent.push_back(std::time::Instant::now());
+    true
+}
 
 fn base_url() -> String {
     let server = option_env!("RENDEZVOUS_SERVER").unwrap_or("support.elvs.it");
@@ -64,6 +89,14 @@ pub async fn check(peer_id: &str, session_id: u64) -> bool {
             crate::common::is_elvs_update_channel(),
             peer_id.is_empty(),
             session_id == 0
+        );
+        return false;
+    }
+    if !within_rate() {
+        hbb_common::throttled_log!(
+            Duration::from_secs(60),
+            warn,
+            "elvs: Fernfreigabe nicht geprüft, zu viele Anfragen"
         );
         return false;
     }

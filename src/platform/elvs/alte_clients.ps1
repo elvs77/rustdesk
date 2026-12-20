@@ -6,7 +6,12 @@ $eigen = $eigen.Trim('"').TrimEnd('\').ToLower()
 if (-not $eigen) { exit 1 }
 $log = Join-Path $env:ProgramData 'Elvs-IT-Support\aufraeumen.log'
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-function L($t) { Add-Content -Path $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $t) }
+# 16.7 (Pruefung C7): nie ueber eine umgeleitete Stelle (Junction/Symlink) schreiben
+foreach ($x in @((Split-Path $log), $log)) {
+    $i = Get-Item -LiteralPath $x -Force -ErrorAction SilentlyContinue
+    if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $log = $null }
+}
+function L($t) { if ($log) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $t) } }
 function Fremd($pfad) {
     if (-not $pfad) { return $false }
     $p = ([string]$pfad).ToLower()

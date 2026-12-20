@@ -19,7 +19,6 @@ use hbb_common::{
         crypto::sign,
         randombytes::randombytes,
     },
-    tls::TlsType,
     tokio,
 };
 use std::time::Duration;
@@ -32,6 +31,11 @@ const ANTWORT_SCHLUESSEL: &str = match option_env!("ELVS_ANTWORT_SCHLUESSEL") {
 };
 
 const TIMEOUT: Duration = Duration::from_secs(12);
+
+/// elvs (16.7, Pruefung C2): eigene CA des internen Zugangs (ovhvm25, 172.16.74.34:21121). Der
+/// interne Weg nimmt nur Server mit einem Zertifikat dieser CA an; der CA-Schluessel ist geloescht.
+/// Auf ovhvm25: `elvs-techniker.py intern-zertifikat` zeigt die Pruefsumme.
+const INTERN_CA: &str = "CA_PLATZHALTER";
 
 fn public_key() -> Option<sign::PublicKey> {
     let raw = base64::decode(ANTWORT_SCHLUESSEL.trim(), base64::Variant::Original).ok()?;
@@ -86,24 +90,38 @@ impl std::fmt::Display for Fehler {
     }
 }
 
+fn intern_client() -> Result<reqwest::Client, Fehler> {
+    let ca = reqwest::Certificate::from_pem(INTERN_CA.as_bytes())
+        .map_err(|e| Fehler::Netz(format!("{}", e)))?;
+    reqwest::Client::builder()
+        .use_rustls_tls()
+        .tls_built_in_root_certs(false)
+        .add_root_certificate(ca)
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| Fehler::Netz(format!("{}", e)))
+}
+
 async fn post_async(
     url: &str,
     action: &str,
     mut body: serde_json::Value,
+    intern: bool,
 ) -> Result<serde_json::Value, Fehler> {
     let nonce = nonce();
     if let Some(map) = body.as_object_mut() {
         map.insert("nonce".to_owned(), serde_json::Value::String(nonce.clone()));
     }
-    let client = if url.starts_with("https://") {
+    if !url.starts_with("https://") {
+        return Err(Fehler::Netz("ungültige Adresse".to_owned()));
+    }
+    let client = if intern {
+        intern_client()?
+    } else {
         crate::hbbs_http::create_http_client_async_with_url_strict(url)
             .await
             .map_err(|e| Fehler::Netz(e.to_string()))?
-    } else if url.starts_with("http://") {
-        // Nur der interne Weg (Heimnetz/VPN, IPsec-Tunnel). Die Signatur schützt auch hier.
-        crate::hbbs_http::create_http_client_async(TlsType::Plain, false)
-    } else {
-        return Err(Fehler::Netz("ungültige Adresse".to_owned()));
     };
     let resp = client
         .post(url)
@@ -131,16 +149,35 @@ async fn post_blocking(
     url: String,
     action: String,
     body: serde_json::Value,
+    intern: bool,
 ) -> Result<serde_json::Value, Fehler> {
-    post_async(&url, &action, body).await
+    post_async(&url, &action, body, intern).await
 }
 
 /// Blockierend, in einem eigenen Thread mit eigener Laufzeit (darf auch aus einer
 /// tokio-Aufgabe über spawn_blocking aufgerufen werden).
 pub fn post(base_url: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, Fehler> {
+    post_mit(base_url, action, body, false)
+}
+
+/// elvs (16.7): interner Zugang, nur TLS mit dem fest eingebauten Zertifikat (INTERN_CA).
+pub fn post_intern(
+    base_url: &str,
+    action: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, Fehler> {
+    post_mit(base_url, action, body, true)
+}
+
+fn post_mit(
+    base_url: &str,
+    action: &str,
+    body: serde_json::Value,
+    intern: bool,
+) -> Result<serde_json::Value, Fehler> {
     let url = format!("{}{}", base_url, action);
     let action = action.to_owned();
-    std::thread::spawn(move || post_blocking(url, action, body))
+    std::thread::spawn(move || post_blocking(url, action, body, intern))
         .join()
         .unwrap_or_else(|_| Err(Fehler::Netz("interner Fehler".to_owned())))
 }
@@ -148,6 +185,11 @@ pub fn post(base_url: &str, action: &str, body: serde_json::Value) -> Result<ser
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intern_ca_ist_lesbar() {
+        assert!(reqwest::Certificate::from_pem(INTERN_CA.as_bytes()).is_ok());
+    }
 
     #[test]
     fn signatur_wird_geprueft() {

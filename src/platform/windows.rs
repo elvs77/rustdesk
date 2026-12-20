@@ -5124,15 +5124,18 @@ fn elvs_old_client_cleanup() -> ResultType<()> {
         .ok_or_else(|| anyhow!("kein Programmordner"))?
         .to_string_lossy()
         .to_string();
-    let path = std::env::temp_dir().join("elvs-alte-clients.ps1");
-    std::fs::write(&path, SCRIPT)?;
-    let status = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&path)
-        .arg(&dir)
+    // 16.7 (Pruefung C5): no script file in a temp folder a user could prepare; the script
+    // goes in as -EncodedCommand (UTF-16LE, Base64), the own folder as a quoted literal.
+    let command = format!("& {{\n{}\n}} '{}'", SCRIPT, dir.replace('\'', "''"));
+    let utf16: Vec<u8> = command.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let encoded = hbb_common::sodiumoxide::base64::encode(&utf16, hbb_common::sodiumoxide::base64::Variant::Original);
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
+    let powershell = format!("{}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", system_root);
+    let status = std::process::Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"])
+        .arg(encoded)
         .creation_flags(CREATE_NO_WINDOW)
         .status()?;
-    std::fs::remove_file(&path).ok();
     log::info!("elvs: Aufräumen alter Clients beendet ({})", status);
     Ok(())
 }

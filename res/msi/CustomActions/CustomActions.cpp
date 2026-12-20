@@ -1594,13 +1594,25 @@ static BOOL ElvsCopyTomlWithoutSecrets(LPCWSTR src, LPCWSTR dst)
     buf[got] = 0;
     HANDLE o = CreateFileW(dst, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (o == INVALID_HANDLE_VALUE) return FALSE;
+    // elvs (16.7, Pruefung C4): nur eine Positivliste uebernehmen (id, enc_id aus dem obersten
+    // Abschnitt), egal wie die Zeilen geschrieben sind. Passwort, salt, key_pair und Optionen
+    // aus einem Benutzerprofil kommen nie in die Dienst-Konfiguration.
     BOOL wrote = TRUE;
     for (char* line = buf; line && *line; ) {
         char* next = strchr(line, '\n');
         size_t len = next ? (size_t)(next - line + 1) : strlen(line);
-        if (strncmp(line, "password = ", 11) != 0 && strncmp(line, "salt = ", 7) != 0) {
+        const char* p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '[') break;
+        const char* k = p;
+        while ((*p >= 'a' && *p <= 'z') || *p == '_') p++;
+        size_t klen = (size_t)(p - k);
+        while (*p == ' ' || *p == '\t') p++;
+        BOOL keep = *p == '=' && ((klen == 2 && strncmp(k, "id", 2) == 0) || (klen == 6 && strncmp(k, "enc_id", 6) == 0));
+        if (keep) {
             DWORD w = 0;
             if (!WriteFile(o, line, (DWORD)len, &w, NULL)) wrote = FALSE;
+            if (!next && !WriteFile(o, "\n", 1, &w, NULL)) wrote = FALSE;
         }
         line = next ? next + 1 : NULL;
     }

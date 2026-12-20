@@ -265,7 +265,7 @@ Future<void> showElvsTechUnlockDialog(BuildContext context) async {
                     onChanged: (v) => setState(() => permanent = v == true)),
                 const Expanded(
                     child: Text(
-                        'Diesem Computer dauerhaft vertrauen (nur eigene Rechner)')),
+                        'Diesem Computer dauerhaft vertrauen (nur eigene Rechner, im eigenen Netz oder mit VPN)')),
               ]),
               if (error != null)
                 Text(error!, style: const TextStyle(color: Colors.red)),

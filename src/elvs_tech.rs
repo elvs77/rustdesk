@@ -60,13 +60,14 @@ fn base_url() -> String {
 /// through the IPsec tunnel to the server), never through the public address.
 fn intern_url() -> String {
     option_env!("ELVS_TECHNIKER_INTERN")
-        .unwrap_or("http://ovhvm25.elv.home:21121/elvs/techniker/")
+        .unwrap_or("https://172.16.74.34:21121/elvs/techniker/")
         .to_owned()
 }
 
 fn request_intern(action: &'static str, body: serde_json::Value) -> Result<serde_json::Value, String> {
     // elvs (16.5.2, A2): only signed answers from the own server count.
-    match crate::elvs_signed::post(&intern_url(), action, body) {
+    // elvs (16.7, C2): TLS with the own pinned certificate, the token never goes out in clear
+    match crate::elvs_signed::post_intern(&intern_url(), action, body) {
         Ok(v) => Ok(v),
         Err(crate::elvs_signed::Fehler::Netz(_)) => {
             Err("Nur im eigenen Netz oder über VPN erreichbar".to_owned())
@@ -208,7 +209,13 @@ fn unlock(value: &str) {
             "geraet": crate::ui_interface::get_id(),
             "dauerhaft": permanent,
         });
-        let error = match request("freischalten", body) {
+        // elvs (16.7, C1): trusting a computer permanently only inside the own network / VPN
+        let answer = if permanent {
+            request_intern("freischalten", body)
+        } else {
+            request("freischalten", body)
+        };
+        let error = match answer {
             Ok(v) => match v.get("token").and_then(|t| t.as_str()) {
                 Some(t) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
                     LocalConfig::set_option(OPT_TOKEN.to_owned(), t.to_owned());
@@ -276,7 +283,7 @@ fn list() -> String {
     if token.is_empty() {
         return serde_json::json!({ "ok": false, "fehler": "Nicht freigeschaltet" }).to_string();
     }
-    match request("liste", serde_json::json!({ "token": token })) {
+    match request_intern("liste", serde_json::json!({ "token": token })) {
         Ok(v) => v.to_string(),
         Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
     }
@@ -284,7 +291,7 @@ fn list() -> String {
 
 fn remove(id: &str) -> String {
     let token = token();
-    match request("entfernen", serde_json::json!({ "token": token, "id": id })) {
+    match request_intern("entfernen", serde_json::json!({ "token": token, "id": id })) {
         Ok(v) => v.to_string(),
         Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
     }
@@ -427,7 +434,8 @@ pub fn request_remote_grant(target: &str, my_id: &str, session_id: u64) {
         "von": my_id,
         "sitzung": remote_grant_session(session_id),
     });
-    std::thread::spawn(move || match request("fernfreigabe", body) {
+    // elvs (16.7, C1): remote grants only inside the own network / VPN
+    std::thread::spawn(move || match request_intern("fernfreigabe", body) {
         Ok(v) if v.get("ok").and_then(|o| o.as_bool()) == Some(true) => {
             log::info!("elvs: Fernfreigabe angefordert");
         }
