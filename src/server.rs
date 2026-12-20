@@ -73,6 +73,8 @@ pub mod input_service {
 mod connection;
 pub mod elvs_grant;
 mod elvs_remote;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod elvs_password;
 mod login_failure_check;
 pub(crate) mod port_forward_mux;
 pub mod display_service;
@@ -686,6 +688,9 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             }
         }
         crate::common::set_server_running(true);
+        if !cfg!(windows) || crate::is_server() {
+            elvs_password::start();
+        }
         if !cfg!(windows) || crate::is_server() {
             std::thread::spawn(move || {
                 if let Err(err) = crate::ipc::start("") {
