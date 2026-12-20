@@ -105,6 +105,7 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
   Future<void> _bearbeiten(Map<String, dynamic> g) async {
     final gruppe = TextEditingController(text: (g['gruppe'] ?? '').toString());
     final name = TextEditingController(text: (g['name'] ?? '').toString());
+    final notiz = TextEditingController(text: (g['notiz'] ?? '').toString());
     String? fehler;
     var busy = false;
     await showDialog(
@@ -119,6 +120,7 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
             'schluessel': g['schluessel'],
             'gruppe': gruppe.text.trim(),
             'name': name.text.trim(),
+            'notiz': notiz.text.trim(),
           });
           String roh = '';
           try {
@@ -142,7 +144,8 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
 
         return AlertDialog(
           title: Text('Gerät ${(g['computer'] ?? '').toString()}'),
-          content: SizedBox(
+          content: SingleChildScrollView(
+            child: SizedBox(
             width: 360,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -164,10 +167,15 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
                 const SizedBox(height: 8),
                 const Text('Anzeigename:'),
                 TextField(controller: name, maxLength: 80),
+                const SizedBox(height: 8),
+                const Text('Notiz (wird beim Verbinden angezeigt):'),
+                TextField(
+                    controller: notiz, minLines: 2, maxLines: 5, maxLength: 2000),
                 if (fehler != null)
                   Text(fehler!, style: const TextStyle(color: Colors.red)),
               ],
             ),
+          ),
           ),
           actions: [
             TextButton(
@@ -235,6 +243,15 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
                                 online ? FontWeight.w600 : FontWeight.normal,
                             color: online ? null : grau)),
                   ),
+                  if ((g['notiz'] ?? '').toString().trim().isNotEmpty)
+                    Tooltip(
+                      message: (g['notiz'] ?? '').toString(),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 5),
+                        child: Icon(Icons.sticky_note_2_outlined,
+                            size: 14, color: Colors.amber.shade800),
+                      ),
+                    ),
                   if (neu)
                     Container(
                       margin: const EdgeInsets.only(left: 5),

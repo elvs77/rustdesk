@@ -317,6 +317,24 @@ fn set_group(value: &str) -> String {
     }
 }
 
+/// elvs (16.6): note of a device for the hint on connect ({"id": ...}), and the session report
+/// after a connection ({"id","text","abrechnung","rabatt","minuten"}). Both only internal.
+fn intern_with_token(action: &'static str, value: &str) -> String {
+    let mut body = match serde_json::from_str::<serde_json::Value>(value) {
+        Ok(serde_json::Value::Object(m)) => m,
+        _ => return serde_json::json!({ "ok": false, "fehler": "Angaben fehlen" }).to_string(),
+    };
+    let token = token();
+    if token.is_empty() {
+        return serde_json::json!({ "ok": false, "fehler": "Nicht freigeschaltet" }).to_string();
+    }
+    body.insert("token".to_owned(), serde_json::Value::String(token));
+    match request_intern(action, serde_json::Value::Object(body)) {
+        Ok(v) => v.to_string(),
+        Err(e) => serde_json::json!({ "ok": false, "fehler": e }).to_string(),
+    }
+}
+
 const SESSION_FILE: &str = "elvs_sitzung";
 const SESSION_MARK_SECS: u64 = 15;
 
@@ -362,6 +380,13 @@ pub fn get_common(key: &str) -> Option<String> {
         _ => {
             if let Some(v) = key.strip_prefix("elvs-tech-gruppe:") {
                 return Some(set_group(v));
+            }
+            if let Some(id) = key.strip_prefix("elvs-tech-notiz-holen:") {
+                let body = serde_json::json!({ "id": id }).to_string();
+                return Some(intern_with_token("notiz", &body));
+            }
+            if let Some(v) = key.strip_prefix("elvs-tech-bericht:") {
+                return Some(intern_with_token("bericht", v));
             }
             key.strip_prefix("elvs-tech-entfernen:").map(remove)
         }

@@ -2870,6 +2870,8 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     if key == "elvs-tech-liste"
         || key == "elvs-tech-kunden"
         || key.starts_with("elvs-tech-gruppe:")
+        || key.starts_with("elvs-tech-notiz-holen:")
+        || key.starts_with("elvs-tech-bericht:")
         || key.starts_with("elvs-tech-entfernen:")
     {
         return SyncReturn("".to_owned());

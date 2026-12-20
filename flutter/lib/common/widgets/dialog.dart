@@ -19,6 +19,7 @@ import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import 'address_book.dart';
+import '../../desktop/widgets/elvs_bericht.dart';
 
 void clientClose(SessionID sessionId, FFI ffi) async {
   if (allowAskForNoteAtEndOfConnection(ffi, true)) {
@@ -1600,6 +1601,14 @@ showAuditDialog(FFI ffi) async {
 }
 
 bool allowAskForNoteAtEndOfConnection(FFI? ffi, bool closedByControlling) {
+  // elvs (16.6): own session report instead of the Pro audit note
+  if (ffi != null && ElvsBericht.faellig(ffi, closedByControlling, null)) {
+    return true;
+  }
+  return _allowAskForNoteAtEndOfConnectionPro(ffi, closedByControlling);
+}
+
+bool _allowAskForNoteAtEndOfConnectionPro(FFI? ffi, bool closedByControlling) {
   if (ffi == null) {
     return false;
   }
@@ -1653,7 +1662,12 @@ Future<bool?> _showConnEndAuditDialogCloseCanceled({
   String? text,
 }) async {
   final closedByControlling = type == null;
-  final showDialog = allowAskForNoteAtEndOfConnection(ffi, closedByControlling);
+  if (ElvsBericht.faellig(ffi, closedByControlling, type)) {
+    return ElvsBericht.dialog(ffi, closedByControlling,
+        type: type, title: title, text: text);
+  }
+  final showDialog =
+      _allowAskForNoteAtEndOfConnectionPro(ffi, closedByControlling);
   if (!showDialog) {
     return false;
   }
