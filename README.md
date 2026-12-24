@@ -24,7 +24,7 @@ stehen ebenfalls unter AGPL-3.0. Deshalb ist der Quellcode jeder Version, die wi
 - Das Einmalpasswort ist immer sichtbar und lässt sich jederzeit erneuern. So kann jeder Kunde den Zugang selbst
   beenden.
 - Der Bildschirm des Kunden wird nie schwarz geschaltet. Der Kunde sieht immer, was wir tun, und kann jederzeit trennen.
-- Vereinbarte Wartungen ohne Klick beim Kunden gehen nur von unseren eigenen Computern aus dem Büro oder über VPN.
+- Vereinbarte Wartungen ohne Klick beim Kunden gehen nur von unseren eigenen Computern, im Büro oder von unterwegs über eine geschützte Leitung ins Büro (VPN).
 - Für uns Techniker gibt es eine Kundenliste mit Notizen und kurzen Berichten. Die liegt nur auf unserem Server und ist
   von außen nicht erreichbar.
 - Die Installation ist auf Deutsch, übernimmt die gewohnte Nummer des Computers und räumt alte Fernwartungsprogramme weg.

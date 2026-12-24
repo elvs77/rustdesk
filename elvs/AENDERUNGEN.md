@@ -1,13 +1,12 @@
 # Was ist neu? elvs IT-Support (Fernwartung)
 
 Hier steht für jede Version, was sich geändert hat. Wir schreiben es so, dass man es auch ohne Technikwissen versteht.
-Wer es genau wissen will, findet die Einzelheiten im Quellcode und in der Commit-Historie.
 
-Ein Wort vorweg: Unser Fernwartungsprogramm ist offen, jeder kann sich den Quellcode ansehen. Das ist bei
-Open Source so gewollt. Zugangsdaten, Schlüssel und alles über unsere Kunden stehen hier aber nicht. Die liegen nur
-auf unserem eigenen Server.
+Ein Wort vorweg: Bei unserem Programm kann jeder nachlesen, wie es gebaut ist. Das ist bei sogenannter
+Open-Source-Software so gewollt und schafft Vertrauen. Passwörter, Zugänge und alles über unsere Kunden stehen hier
+aber nicht. Die liegen nur bei uns, auf unserem eigenen Server.
 
-Für den Text eines Releases nimmt der Build automatisch den Abschnitt der passenden Version aus dieser Datei.
+(Hinweis für uns: Der Text unter jeder neuen Version auf GitHub wird automatisch aus dieser Datei genommen.)
 
 ## 16.8.1
 
@@ -30,13 +29,13 @@ Für den Text eines Releases nimmt der Build automatisch den Abschnitt der passe
 
 Wir haben das ganze Programm noch einmal gründlich auf Sicherheit geprüft und dabei einiges strenger gemacht.
 
-- Einige Dinge gehen nur noch, wenn wir im eigenen Büronetz sitzen oder über eine gesicherte Verbindung (VPN) dorthin
-  verbunden sind: einen Computer dauerhaft als vertrauenswürdig markieren, eine Wartung ohne Ihren Klick freigeben
+- Einige Dinge gehen nur noch, wenn wir im eigenen Büronetz sitzen oder von unterwegs über eine geschützte Leitung ins Büro
+  verbunden sind (das nennt man VPN): einen Computer dauerhaft als vertrauenswürdig markieren, eine Wartung ohne Ihren Klick freigeben
   und unsere Kundenliste anzeigen. Von irgendwo aus dem Internet geht das nicht.
 - Unser Programm spricht nur noch mit unserem echten Server. Gibt sich jemand anderes als unser Server aus, merkt es
   das Programm und bricht ab.
 - Wer versucht, einen Freischaltcode zu erraten, wird nach wenigen Versuchen gesperrt.
-- Beim Umstieg von einer älteren Fernwartung übernimmt das Setup nur noch die Nummer Ihres Computers und sonst nichts.
+- Beim Umstieg von einer älteren Fernwartung übernimmt die Installation nur noch die Nummer Ihres Computers und sonst nichts.
 
 ## 16.6
 
@@ -57,7 +56,7 @@ Wir haben das ganze Programm noch einmal gründlich auf Sicherheit geprüft und 
 ## 16.5.2
 
 - Die Freischaltung für uns Techniker ist noch sicherer geworden. Jede Antwort unseres Servers trägt jetzt eine Art
-  digitales Siegel. Das Programm prüft das Siegel und ignoriert alles, was nicht echt von uns kommt.
+  digitales Siegel, ähnlich wie ein Stempel auf einem Brief. Das Programm prüft das Siegel und ignoriert alles, was nicht echt von uns kommt.
 
 ## 16.5.1
 
@@ -66,7 +65,7 @@ Wir haben das ganze Programm noch einmal gründlich auf Sicherheit geprüft und 
 ## 16.5
 
 - Neu für uns Techniker: eine Liste aller betreuten Computer, sortiert nach Kunden, mit Anzeige, ob ein Computer gerade
-  erreichbar ist. Diese Liste gibt es nur bei uns im Büro oder über VPN.
+  erreichbar ist. Diese Liste sehen wir nur im Büro oder über unsere geschützte Leitung ins Büro.
 - Reste alter Fernwartungsprogramme räumt das Programm jetzt auch nachträglich weg, nicht nur bei der Installation.
 
 ## 16.4 bis 16.4.4
@@ -82,7 +81,7 @@ Wir haben das ganze Programm noch einmal gründlich auf Sicherheit geprüft und 
 - Wartung ohne Ihren Klick: Wenn wir eine Wartung vereinbart haben, zum Beispiel abends nach Ladenschluss, können wir
   uns verbinden, ohne dass jemand am Computer sitzen muss. Das geht nur von unseren eigenen, freigeschalteten
   Computern aus. Sie sehen trotzdem, wer verbunden ist, und können jederzeit trennen.
-- Die Installation ist an mehreren Stellen sicherer geworden.
+- Die Installation ist an mehreren Stellen sicherer geworden, damit sich niemand dabei einschleichen kann.
 
 ## 16.2 bis 16.2.8
 
