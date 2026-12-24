@@ -24,14 +24,26 @@ und stehen ebenfalls unter AGPL-3.0. Der vollständige Quellcode jeder verteilte
 - Datenschutzmodus (schwarzer Bildschirm beim Kunden) dauerhaft aus – der Kunde sieht immer, was passiert.
 - Hinweis auf neue Versionen aus diesem Repository (es wird nichts automatisch installiert); deutsches Setup; Versionsnummer mit Build sichtbar.
 - Eigene Lizenz-/Datenschutzseite im Setup und eigene „Über“-Seite (mit RustDesk-Hinweis und Link auf diesen Quellcode).
+- **Techniker-Modus:** Ohne Freischaltung zeigt der Client nur die Kundenansicht. Freigeschaltet wird mit einem Code aus der
+  Authenticator-App des Technikers, geprüft von unserer eigenen Prüfstelle (Ordner `elvs/techniker`). Jede Antwort der
+  Prüfstelle ist digital unterschrieben und wird vom Client geprüft.
+- **Fernfreigabe:** Wartung ohne Klick beim Kunden, nur von freigeschalteten Techniker-Rechnern im eigenen Netz oder über VPN.
+  Der Kunde sieht die Verbindung trotzdem und kann jederzeit trennen.
+- **Einmalpasswort** beim Kunden immer sichtbar und jederzeit erneuerbar.
+- **Kundenliste** mit Gruppen, eigenen Notizen je Gerät und kurzen Einsatzberichten – nur im eigenen Netz oder über VPN.
+- Setup übernimmt beim Umstieg von RustDesk oder älteren Versionen die Geräte-ID und räumt alte Fernwartungs-Clients auf.
+- Aktuell auf Basis von **RustDesk 1.5.4**.
 
-Die einzelnen Änderungen sind in der Commit-Historie der Branches nachvollziehbar.
+Alle Versionen mit ihren Änderungen stehen in [`elvs/AENDERUNGEN.md`](elvs/AENDERUNGEN.md); die Einzelheiten in der
+Commit-Historie der Branches.
 
 ## Sicherheit
 
 Hier liegt nur Quellcode. **Keine Zugangsdaten, keine privaten Schlüssel, keine Kundendaten.** Der öffentliche
 Server-Schlüssel im Client ist zum Prüfen der Verbindung gedacht und darf öffentlich sein; der private Schlüssel
-des Servers liegt nur auf dem Server. Sicherheitsprobleme bitte vertraulich an info@elvs.eu.
+des Servers liegt nur auf dem Server. Dasselbe gilt für die Prüfstelle: Im Code stehen nur öffentliche Schlüssel und
+Zertifikate, mit denen der Client Antworten prüft. Geheimnisse, Techniker-Zugänge, Notizen und Kundendaten liegen nur
+auf unserem Server und sind von außen nicht abrufbar. Sicherheitsprobleme bitte vertraulich an info@elvs.eu.
 
 ---
 

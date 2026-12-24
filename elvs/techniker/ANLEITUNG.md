@@ -1,23 +1,25 @@
-# elvs Techniker-Prüfstelle (Fernwartung 16.2)
+# elvs Techniker-Prüfstelle (Stand 16.8.1)
 
 Der Client zeigt ohne Freischaltung nur die Kundenansicht (Logo, ID, Passwort, „Bereit“).
 Der Techniker schaltet ihn unter **Einstellungen → Allgemein → Techniker-Modus** frei, mit dem
-6-stelligen Code seiner Authenticator-App. Den Code prüft diese Prüfstelle auf ovhvm25. Das
+6-stelligen Code seiner Authenticator-App. Den Code prüft diese Prüfstelle auf unserem Server. Das
 Authenticator-Geheimnis bleibt auf dem Server; der Client bekommt nur ein Zufalls-Token, auf
 dem Server liegt davon nur ein SHA-256-Hash.
 
-- **Dauerhaft** (Haken „Diesem Computer dauerhaft vertrauen“, nur eigene Rechner): bleibt
-  freigeschaltet und steht in der Liste „Vertrauenswürdige Computer“. Fällt nach 30 Tagen
+- **Dauerhaft** (Haken „Diesem Computer dauerhaft vertrauen“, nur eigene Rechner, ab 16.7 nur im
+  eigenen Netz oder über VPN): bleibt freigeschaltet und steht in der Liste „Vertrauenswürdige Computer“. Fällt nach 30 Tagen
   ohne Nutzung heraus.
 - **Kunden-PC** (ohne Haken): endet 10 Minuten nach der letzten Aktivität im Client-Fenster,
   spätestens nach 12 Stunden. Die laufende Fernwartung wird dadurch nicht getrennt.
 - **Während einer Fernwartungs-Sitzung** (ab 16.2.1): Solange eine angenommene Sitzung läuft und
   bis 10 Minuten danach, sind die Einstellungen des Clients vollständig offen – ohne Code. Der
-  Technikbereich (Eingabefeld, Favoriten, Adressbuch) bleibt verdeckt, bis der Haken gesetzt wird.
-- Falscher Code: 5 Versuche je IP in 10 Minuten, dann Sperre. Jeder Code gilt nur einmal.
+  Technikbereich (Eingabefeld, Kundenliste) bleibt verdeckt, bis der Haken gesetzt wird.
+- Falscher Code: wenige Versuche, dann Sperre (aus dem Internet und im eigenen Netz). Jeder Code gilt nur einmal.
+- Ab 16.5.2 unterschreibt die Prüfstelle jede Antwort digital (Ed25519). Der Client kennt nur den öffentlichen
+  Schlüssel und verwirft jede Antwort, deren Unterschrift nicht passt.
 - Keine Backup-Codes (Entscheidung 21.11.2026).
 
-## Einrichten auf ovhvm25 (einmalig)
+## Einrichten auf dem Server (einmalig)
 
 1. Ordner `elvs/techniker` (diese drei Dateien) auf den Server kopieren, z. B. nach `/root/techniker`.
 2. Als root: `cd /root/techniker && bash installieren.sh`
@@ -35,10 +37,12 @@ dem Server liegt davon nur ein SHA-256-Hash.
 | --- | --- |
 | Status | `systemctl status elvs-techniker` · `journalctl -u elvs-techniker -n 50` |
 | Techniker und Computer anzeigen | `elvs-techniker liste` |
+| Kundenliste anzeigen | `elvs-techniker kunden` |
+| Gerät einer Gruppe zuordnen | `elvs-techniker gruppe RECHNERNAME GRUPPE [ANZEIGENAME]` |
 | Neuer Techniker (braucht den Code des ersten Technikers) | `elvs-techniker neu NAME` |
 | Techniker entfernen | `elvs-techniker entfernen NAME` |
 | Einen Computer entfernen | `elvs-techniker computer-entfernen ID` (ID aus `liste`) |
-| Daten | `/srv/rustdesk/techniker/daten/` (techniker.json, geraete.json) – mit sichern! |
+| Daten | `/srv/rustdesk/techniker/daten/` – der ganze Ordner gehört in die Sicherung (Techniker, Geräte, Gruppen, Notizen, Berichte, Schlüssel und Zertifikate der Prüfstelle) |
 
 ## Zurück
 
@@ -49,7 +53,7 @@ der Server nicht antwortet.
 
 ## Fernfreigabe (ab 16.3)
 
-Für Wartungen, bei denen niemand am Kunden-Rechner sitzt (z. B. Stoll freitags nach Ladenschluss).
+Für Wartungen, bei denen niemand am Kunden-Rechner sitzt (z. B. nach Ladenschluss).
 
 - Ist der Techniker-Modus auf dem Techniker-Rechner freigeschaltet, meldet der Client jede neue
   Verbindung an der Prüfstelle an (`fernfreigabe`: Ziel-ID, eigene ID, Hash der Sitzungs-ID).
@@ -60,10 +64,34 @@ Für Wartungen, bei denen niemand am Kunden-Rechner sitzt (z. B. Stoll freitags 
 - Ohne freigeschalteten Techniker-Modus bleibt alles wie bisher (Kunde muss akzeptieren).
 - Protokoll auf dem Server: `/srv/rustdesk/techniker/daten/fernfreigaben.log`.
 
-Voraussetzung: Kunden-Client ab 16.3 und die neue `elvs-techniker.py` auf ovhvm25.
+Voraussetzung: Kunden-Client ab 16.3 und die neue `elvs-techniker.py` auf dem Server. Ab 16.7 nimmt die
+Prüfstelle Fernfreigaben nur noch aus dem eigenen Netz oder über VPN an.
 
-Server aktualisieren (als root auf ovhvm25):
+Server aktualisieren (als root auf dem Server):
 
     install -m 0755 /root/techniker/elvs-techniker.py /srv/rustdesk/techniker/elvs-techniker.py
     systemctl restart elvs-techniker
     systemctl status elvs-techniker --no-pager
+
+## Interner Zugang (ab 16.7)
+
+Dauerhaftes Vertrauen, Fernfreigabe, Kundenliste, Notizen und Berichte gehen nur über einen eigenen,
+internen Zugang der Prüfstelle, der nur im eigenen Netz oder über VPN erreichbar ist. Dieser Zugang
+spricht nur HTTPS mit einem Zertifikat unserer eigenen Zertifizierungsstelle; der Client kennt deren
+öffentliches Zertifikat fest und lehnt jede andere Gegenstelle ab. Den privaten Schlüssel der
+Zertifizierungsstelle gibt es nach dem Ausstellen nicht mehr.
+
+Aus dem Internet erreichbar bleibt nur, was der Kunden-Client braucht: die Freischaltung für einen
+Kunden-PC und die Abfrage, ob eine Fernfreigabe vorliegt.
+
+Neu einrichten (einmalig, als root):
+
+    elvs-techniker antwort-schluessel     # Schlüssel für die Unterschrift der Antworten
+    elvs-techniker intern-zertifikat      # Zertifizierungsstelle und Zertifikat für den internen Zugang
+
+Die dabei angezeigten öffentlichen Werte müssen zu denen im Client passen (`src/elvs_signed.rs`).
+Ändern sie sich, braucht es eine neue Client-Version.
+
+## Änderungen
+
+Was sich in welcher Version geändert hat, steht in [`../AENDERUNGEN.md`](../AENDERUNGEN.md).

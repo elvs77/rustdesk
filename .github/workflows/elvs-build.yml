@@ -531,6 +531,13 @@ jobs:
       APP_BUILD: ${{ needs.prepare.outputs.build }}
       ELVS_VERSION: ${{ needs.prepare.outputs.elvs_version }}
     steps:
+      - name: Checkout change log
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          sparse-checkout: elvs/AENDERUNGEN.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download installers
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -596,62 +603,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat > notes.md <<EOF
-          elvs IT-Support $ELVS_VERSION (Build $APP_BUILD, Commit $GITHUB_SHA).
-
-          Neu in 16.1: Eigene Versionsnummer (16, 16.1, 16.2 ...) statt 1.5.1.x. Das Setup ersetzt
-          jetzt jede ältere Version sauber - es stehen keine zwei Einträge mehr in der Programmliste.
-          Die RustDesk-ID bleibt beim Wechsel erhalten: das Setup sichert die alte Konfiguration
-          und spielt sie zurück, falls sie fehlt. Startseite zeigt Version und Datum.
-          Die MSI gibt es zusätzlich als elvs-it-support-$ELVS_VERSION.msi.
-
-          Neu in Build 13: Behebt den Setup-Fehler 2613 beim Aktualisieren einer bereits per MSI
-          installierten Version (Build 12 brach dort ab). Das Setup zeigt jetzt in jedem Fenster
-          Version und Build an (z. B. "Elvs IT-Support 1.5.1 (Build 13) – Setup").
-
-          Build 12: Das Setup entfernt vor der Installation alle älteren Fernwartungs-Clients
-          (RustDesk und frühere elvs-Versionen, auch über die EXE installierte) - danach steht nur noch
-          ein Client in der Programmliste. Für Windows gibt es nur noch die MSI.
-
-          Build 11: Versionsnummer mit Build immer sichtbar unten links auf der Startseite und
-          unter Einstellungen > Über. Mac nur noch als Intel-Version (läuft auch auf Apple-Chips).
-
-          Build 10: Eigene Lizenz- und Datenschutzseite im Setup (deutscher Hinweis, AGPL-3.0
-          im Original, Verweis auf elvs.de/#datenschutz statt der RustDesk-Datenschutzerklärung).
-          "Über" in den Einstellungen nennt elvs als Anbieter der Anpassungen, behält den RustDesk-
-          Hinweis und verlinkt elvs.de, die Datenschutzerklärung und den Quellcode.
-
-          Build 10: Der Hinweis auf eine neue Version lädt unter Windows direkt die MSI herunter
-          (statt die GitHub-Seite mit allen Dateien zu öffnen). Im Setup steht über den englischen
-          Bestimmungen ein deutscher Hinweis.
-
-          Build 9: Das Setup (MSI-Installer) ist jetzt auf Deutsch - alle Knöpfe und Texte
-          der Installation, damit Kunden ohne Englisch sicher durchklicken können. Sonst wie Build 8.
-
-          Build 8: Der Kunde sieht wieder Ihre Maus. Ohne Haken verbinden Sie sich immer
-          mit der Sitzung, in der der Kunde angemeldet ist (keine Abfrage "Konsole oder RDP").
-          Neuer Haken "Unauffällig verbinden" neben "Verbinden": dann wählen Sie die Windows-Sitzung
-          selbst, z. B. eine eigene RDP-Sitzung. Außerdem zeigt der Client beim Start an, wenn es
-          eine neue elvs-Version gibt (Knopf öffnet die Release-Seite, installiert wird nichts von
-          selbst). Die Sprache richtet sich nach Windows und ist unter Einstellungen > Allgemein
-          wählbar. Wirkt auf beiden Seiten: Build 8 auf dem Kunden-PC und auf Ihrem PC.
-
-          Build 7: Die automatische Ausweichverbindung über Port 443 (WebSocket) ist wieder
-          an. support.elvs.it nimmt seit 09.11.2026 die Anmeldung eines Rechners auch über
-          TCP/WebSocket an (eigener hbbs, Branch elvs-hbbs; getestet mit gesperrten Ports 21115-21119).
-          Kommt ein Rechner 90 s nicht über 21116 durch, schaltet er selbst auf 443 um. Zurück auf
-          den normalen Weg geht er erst, wenn der Server wieder über UDP 21116 antwortet (stündlich
-          geprüft) - eine Firewall, die nur UDP sperrt, führt so nicht mehr zu stündlichen Aussetzern.
-          Seit Build 7 ist der Datenschutzmodus (schwarzer Bildschirm beim Kunden) dauerhaft aus.
-
-          Seit Build 4: Der Client schickt kein Anmelde-Token mehr an den Server (behebt "Failed to
-          secure tcp: deadline has elapsed" nach einer Anmeldung im Client).
-
-          Das automatische Update ist seit Build 3 abgeschaltet (bis Updates mit einem eigenen
-          Schlüssel signiert sind). Aktualisieren: passende Datei unten herunterladen und
-          ausführen (Windows: MSI als Administrator installieren, macOS: DMG öffnen und die App
-          in "Programme" ersetzen). Ältere Clients 1.5.1-1/-2 holen sich dieses Update noch
-          einmal selbst; danach ist auch bei ihnen das automatische Update aus.
+          neu=$(awk -v v="$ELVS_VERSION" '
+            /^## / { an = ($2 == v) ; next }
+            an { print }
+          ' elvs/AENDERUNGEN.md | sed -e '/./,$!d')
+          if [ -z "$neu" ]; then
+            neu="Für diese Version gibt es noch keinen Eintrag in elvs/AENDERUNGEN.md."
+          fi
+          {
+            echo "elvs IT-Support $ELVS_VERSION (Build $APP_BUILD, Commit $GITHUB_SHA)."
+            echo
+            echo "**Neu in $ELVS_VERSION**"
+            echo
+            printf '%s\n' "$neu"
+            echo
+            echo "Alle Versionen und ihre Änderungen: [elvs/AENDERUNGEN.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/elvs/AENDERUNGEN.md)"
+            echo
+          } > notes.md
+          cat >> notes.md <<EOF
+          Aktualisieren: passende Datei unten herunterladen und ausführen (Windows: MSI als Administrator
+          installieren, macOS: DMG öffnen und die App in "Programme" ersetzen). Es wird nichts automatisch
+          installiert; der Client weist nur auf neue Versionen hin.
 
           | Datei | System |
           |---|---|
