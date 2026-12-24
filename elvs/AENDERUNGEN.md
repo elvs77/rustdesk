@@ -1,112 +1,107 @@
-# Änderungen – elvs IT-Support (Fernwartungs-Client)
+# Was ist neu? elvs IT-Support (Fernwartung)
 
-Hier steht für jede Version, was sich geändert hat, in einfachen Worten. Die Einzelheiten stehen in der
-Commit-Historie des Branches `elvs`. Diese Datei ist öffentlich: Sie beschreibt, **was** der Client tut, enthält
-aber keine Zugangsdaten, keine Schlüssel, keine Kundendaten und keine Namen von Kunden oder Geräten.
+Hier steht für jede Version, was sich geändert hat. Wir schreiben es so, dass man es auch ohne Technikwissen versteht.
+Wer es genau wissen will, findet die Einzelheiten im Quellcode und in der Commit-Historie.
 
-Für den Text eines Releases nimmt der Build automatisch den Abschnitt der jeweiligen Version aus dieser Datei.
-Jede neue Version bekommt deshalb hier zuerst ihren Abschnitt (Überschrift `## <Version>`).
+Ein Wort vorweg: Unser Fernwartungsprogramm ist offen, jeder kann sich den Quellcode ansehen. Das ist bei
+Open Source so gewollt. Zugangsdaten, Schlüssel und alles über unsere Kunden stehen hier aber nicht. Die liegen nur
+auf unserem eigenen Server.
+
+Für den Text eines Releases nimmt der Build automatisch den Abschnitt der passenden Version aus dieser Datei.
 
 ## 16.8.1
 
-- Übernimmt eine Sicherheitskorrektur von RustDesk: Auch Verbindungen über den TCP-Ausweichweg (Proxy) bestehen jetzt
-  auf einer gesicherten Verbindung, wenn der Server das verlangt. Den Fehler hatten wir RustDesk gemeldet, RustDesk
-  hat ihn behoben und sich bedankt.
+- Wir hatten RustDesk, den Hersteller des Programms, auf den wir aufbauen, auf eine Sicherheitslücke hingewiesen.
+  RustDesk hat sie behoben und sich bei uns bedankt. Diese Korrektur ist jetzt auch in unserem Programm drin.
 
 ## 16.8
 
-- Auf RustDesk 1.5.4 aktualisiert. Damit kommen alle Fehlerbehebungen und Sicherheitskorrekturen von RustDesk seit
-  1.5.1 mit, unter anderem aktuelleres rustls (TLS) und bessere Aufräumarbeiten beim Beenden einer Sitzung.
-- Alle elvs-Anpassungen sind unverändert erhalten. Die Build-Nummer beginnt mit der neuen RustDesk-Version wieder
-  bei 1 (Release `elvs-1.5.4-<Build>`).
+- Unser Programm baut jetzt auf der neuesten Version von RustDesk (1.5.4) auf. Damit sind alle Verbesserungen und
+  Sicherheitskorrekturen von RustDesk der letzten Wochen mit dabei.
+- Für Sie ändert sich sonst nichts. Alles, was Sie von uns kennen, funktioniert wie vorher.
 
 ## 16.7.1
 
-- Nach einem Verbindungsabbruch (zum Beispiel beim Neustart nach Updates) kann sich der Techniker 10 statt 15 Minuten
-  lang ohne neue Freigabe wieder verbinden. Das reicht für übliche Neustarts und verkürzt das Zeitfenster.
+- Wenn Ihr Computer während einer Wartung neu startet, zum Beispiel nach einem Update, können wir uns danach
+  10 Minuten lang wieder verbinden, ohne dass Sie erneut zustimmen müssen. Vorher waren es 15 Minuten. Die kürzere
+  Zeit reicht für einen normalen Neustart und ist sicherer.
 
-## 16.7 – Sicherheitsupdate
+## 16.7 Sicherheitsupdate
 
-Ergebnis einer vollständigen Sicherheitsprüfung von Client und Prüfstelle (zwei Durchgänge).
+Wir haben das ganze Programm noch einmal gründlich auf Sicherheit geprüft und dabei einiges strenger gemacht.
 
-- „Diesem Computer dauerhaft vertrauen“, die Fernfreigabe (Zugriff ohne Klick) und die Kundenliste gehen nur noch
-  aus dem eigenen Netz oder über VPN. Aus dem Internet lehnt die Prüfstelle diese Anfragen ab.
-- Der interne Zugang zur Prüfstelle läuft nur noch verschlüsselt über HTTPS mit einem eigenen, im Client fest
-  eingebauten Zertifikat. Fremde oder gefälschte Gegenstellen werden abgewiesen.
-- Bremsen gegen das Durchprobieren von Codes, auch im eigenen Netz.
-- Das Setup übernimmt beim Umzug von älteren Clients nur noch die Geräte-ID, keine weiteren Einstellungen oder
-  Geheimnisse.
-- Das Aufräumen alter Fernwartungs-Clients läuft ohne Zwischendatei; sein Protokoll liegt nur noch im geschützten
-  Bereich des Systemdienstes.
-- Der Kunden-Client fragt die Prüfstelle nur begrenzt oft an (Schutz vor Überlastung).
+- Einige Dinge gehen nur noch, wenn wir im eigenen Büronetz sitzen oder über eine gesicherte Verbindung (VPN) dorthin
+  verbunden sind: einen Computer dauerhaft als vertrauenswürdig markieren, eine Wartung ohne Ihren Klick freigeben
+  und unsere Kundenliste anzeigen. Von irgendwo aus dem Internet geht das nicht.
+- Unser Programm spricht nur noch mit unserem echten Server. Gibt sich jemand anderes als unser Server aus, merkt es
+  das Programm und bricht ab.
+- Wer versucht, einen Freischaltcode zu erraten, wird nach wenigen Versuchen gesperrt.
+- Beim Umstieg von einer älteren Fernwartung übernimmt das Setup nur noch die Nummer Ihres Computers und sonst nichts.
 
 ## 16.6
 
-- Eigene Notiz je Gerät in der Kundenliste (zum Beispiel „Drucker hängt oft“). Beim Verbinden erscheint die Notiz
-  kurz als Hinweis, zusammen mit den letzten Einsätzen.
-- Beim Beenden einer Sitzung fragt der Client nach einem kurzen Bericht: was gemacht wurde und ob es abgerechnet
-  wird. Notizen und Berichte liegen nur auf unserem eigenen Server, nur im eigenen Netz oder über VPN erreichbar.
+- Wir können uns zu jedem Computer eine kurze Notiz machen, zum Beispiel „Drucker hängt oft“. Wenn wir uns verbinden,
+  sehen wir die Notiz und was wir zuletzt gemacht haben. So müssen Sie uns nicht jedes Mal alles neu erzählen.
+- Nach einer Wartung schreiben wir kurz auf, was wir gemacht haben. Diese Notizen und Berichte liegen nur bei uns und
+  sind von außen nicht erreichbar.
 
 ## 16.5.4
 
-- Die Konto-Seite und die Notiz-Funktionen von RustDesk, die ein kostenpflichtiges Pro-Konto brauchen, sind am
-  Desktop ausgeblendet. Wir nutzen kein Pro-Konto mehr.
+- Eine Seite für ein Benutzerkonto, die wir nicht brauchen, ist verschwunden. Das Programm ist dadurch aufgeräumter.
 
 ## 16.5.3
 
-- Das Einmalpasswort ist beim Kunden immer sichtbar und lässt sich jederzeit erneuern, auch wenn vorher eine
-  Einstellung es abgeschaltet hatte. So kann ein Kunde den Zugang jederzeit selbst ungültig machen.
+- Das Einmalpasswort ist immer zu sehen und Sie können es jederzeit erneuern. Damit haben Sie es selbst in der Hand:
+  Ein neues Passwort, und niemand mit dem alten kommt mehr auf Ihren Computer.
 
 ## 16.5.2
 
-- Alle Anfragen an die Techniker-Prüfstelle laufen nur noch über strenges HTTPS. Zusätzlich unterschreibt die
-  Prüfstelle jede Antwort digital (Ed25519); der Client prüft die Unterschrift mit dem fest eingebauten öffentlichen
-  Schlüssel und verwirft jede Antwort, die nicht passt.
+- Die Freischaltung für uns Techniker ist noch sicherer geworden. Jede Antwort unseres Servers trägt jetzt eine Art
+  digitales Siegel. Das Programm prüft das Siegel und ignoriert alles, was nicht echt von uns kommt.
 
 ## 16.5.1
 
-- Kundenliste als aufklappbare Gruppen mit kompakten Zeilen und Betriebssystem-Symbol.
-- Favoriten und Adressbuch sind ausgeblendet (ersetzt durch die Kundenliste).
+- Unsere Kundenliste ist übersichtlicher: nach Gruppen sortiert, zum Aufklappen, mit kleinem Symbol für Windows oder Mac.
 
 ## 16.5
 
-- Neuer Reiter „Kunden“ im Techniker-Modus: Liste der Geräte mit Gruppen, online/offline und Hinweis auf neue Geräte.
-  Nur im eigenen Netz oder über VPN sichtbar.
-- Alte Fernwartungs-Clients werden auch im laufenden Betrieb aufgeräumt, nicht nur beim Setup.
+- Neu für uns Techniker: eine Liste aller betreuten Computer, sortiert nach Kunden, mit Anzeige, ob ein Computer gerade
+  erreichbar ist. Diese Liste gibt es nur bei uns im Büro oder über VPN.
+- Reste alter Fernwartungsprogramme räumt das Programm jetzt auch nachträglich weg, nicht nur bei der Installation.
 
 ## 16.4 bis 16.4.4
 
-- Das Programm heißt jetzt überall „Elvs IT-Support“ (Programmordner, Programmdatei, Dienst).
-- Beim Umstieg von RustDesk oder älteren elvs-Versionen bleibt die Geräte-ID erhalten; die Liste der letzten
-  Verbindungen wird mitgenommen.
-- Der Reiter einer Verbindung zeigt Rechnername und ID gut lesbar.
-- Neues elvs-Logo für Programm, Symbolleiste, Setup und Mac.
+- Das Programm heißt jetzt überall „Elvs IT-Support“.
+- Wer vorher RustDesk oder eine ältere Version von uns hatte, behält seine gewohnte Nummer. Sie müssen uns also keine
+  neue Nummer durchgeben.
+- In unserer Ansicht steht der Name Ihres Computers jetzt gut lesbar neben der Nummer.
+- Neues elvs-Logo.
 
 ## 16.3 bis 16.3.4
 
-- Fernfreigabe: Wartung ohne Klick beim Kunden, wenn der Techniker auf einem freigeschalteten Rechner sitzt. Jede
-  Freigabe gilt nur einmal und nur kurz. Der Kunde sieht die Verbindung trotzdem, sieht den Namen des Technikers und
-  kann jederzeit trennen.
-- Setup-Härtungen aus einer Sicherheitsprüfung; Übernahme der ID auch von Clients mit eigenem Programmnamen.
+- Wartung ohne Ihren Klick: Wenn wir eine Wartung vereinbart haben, zum Beispiel abends nach Ladenschluss, können wir
+  uns verbinden, ohne dass jemand am Computer sitzen muss. Das geht nur von unseren eigenen, freigeschalteten
+  Computern aus. Sie sehen trotzdem, wer verbunden ist, und können jederzeit trennen.
+- Die Installation ist an mehreren Stellen sicherer geworden.
 
 ## 16.2 bis 16.2.8
 
-- Techniker-Modus: Ohne Freischaltung zeigt der Client nur die Kundenansicht (Logo, ID, Passwort). Freigeschaltet
-  wird mit einem Code aus der Authenticator-App des Technikers; das Geheimnis dafür bleibt auf dem Server.
-- Während einer laufenden Sitzung sind die Einstellungen für den Techniker offen.
-- Setup auf Deutsch oder Englisch je nach Windows-Sprache; fremde Fernwartungs-Clients werden beim Setup entfernt.
-- Der von RustDesk signierte Fernwartungs-Drucker wird nicht mehr mitgeliefert.
+- Wer das Programm öffnet, sieht nur das Nötigste: Logo, Nummer und Passwort. Alles Weitere ist für uns Techniker
+  gesperrt und lässt sich nur mit einem Code von unserem Handy freischalten.
+- Die Installation spricht Deutsch oder Englisch, je nachdem, wie Ihr Windows eingestellt ist.
+- Andere Fernwartungsprogramme werden bei der Installation entfernt, damit nur noch eines auf dem Computer ist.
 
 ## 16.1
 
-- Eigene Versionsnummer (16, 16.1, 16.2 …) statt 1.5.1.x. Das Setup ersetzt jede ältere Version sauber, es steht
-  nur ein Eintrag in der Programmliste. Die Geräte-ID bleibt beim Wechsel erhalten.
+- Eigene Versionsnummern (16, 16.1, 16.2 und so weiter). Eine neue Version ersetzt die alte sauber, in der
+  Programmliste steht immer nur ein Eintrag. Ihre Nummer bleibt beim Update gleich.
 
-## Builds 1 bis 15 (November 2026)
+## Die ersten Versionen (November 2026)
 
-- Eigener Server fest eingestellt, eigenes Branding.
-- Verbindung immer in die Windows-Sitzung, in der der Kunde angemeldet ist; optional „Unauffällig verbinden“.
-- Ausweichverbindung über Port 443 (WebSocket), wenn die üblichen Ports gesperrt sind.
-- Datenschutzmodus (schwarzer Bildschirm beim Kunden) dauerhaft aus: Der Kunde sieht immer, was passiert.
-- Automatisches Update abgeschaltet; der Client weist nur auf neue Versionen hin.
-- Deutsches Setup, eigene Lizenz- und Datenschutzseite, eigene „Über“-Seite mit RustDesk-Hinweis.
+- Das Programm verbindet sich nur mit unserem eigenen Server.
+- Wir landen immer dort, wo Sie gerade angemeldet sind, und sehen, was Sie sehen.
+- Klappt die Verbindung über die üblichen Wege nicht, versucht es das Programm über einen zweiten Weg, der fast immer
+  offen ist.
+- Ihr Bildschirm wird während einer Wartung nie schwarz geschaltet. Sie sehen immer, was wir tun.
+- Das Programm installiert nichts von selbst. Es zeigt nur an, wenn es eine neue Version gibt.
+- Installation auf Deutsch, mit eigener Seite zu Lizenz und Datenschutz.

@@ -1,49 +1,46 @@
-# elvs Fernwartung („Elvs IT-Support“) – angepasste Fassung von RustDesk
+# elvs Fernwartung („Elvs IT-Support“), unsere Fassung von RustDesk
 
-Dieses Repository ist die **elvs-Fassung von [RustDesk](https://github.com/rustdesk/rustdesk)**, gepflegt von
-**elvs IT-Service Consulting, Elvis-Aaron Hrsto, Wiesbaden** (www.elvs.de). Wir nutzen sie für die Fernwartung
-unserer Kundinnen und Kunden über unseren eigenen Server.
+Hier liegt der Quellcode unseres Fernwartungsprogramms. Es baut auf [RustDesk](https://github.com/rustdesk/rustdesk)
+auf und wird gepflegt von **elvs IT-Service Consulting, Elvis A. Hrsto, Wiesbaden** (www.elvs.de). Mit diesem
+Programm helfen wir unseren Kundinnen und Kunden aus der Ferne, über unseren eigenen Server.
 
-**Lizenz:** Wie das Original steht alles hier unter der **GNU Affero General Public License v3.0** (Datei `LICENCE`).
-RustDesk ist Copyright © Purslane Tech Pte. Ltd.; unsere Änderungen sind Copyright © elvs IT-Service Consulting
-und stehen ebenfalls unter AGPL-3.0. Der vollständige Quellcode jeder verteilten Version liegt hier öffentlich.
+**Lizenz:** Wie RustDesk selbst steht alles hier unter der **GNU Affero General Public License v3.0** (Datei `LICENCE`).
+RustDesk ist Copyright © Purslane Tech Pte. Ltd., unsere Änderungen sind Copyright © elvs IT-Service Consulting und
+stehen ebenfalls unter AGPL-3.0. Deshalb ist der Quellcode jeder Version, die wir weitergeben, hier offen einsehbar.
 
 ## Was wo liegt
 
 | Branch / Release | Inhalt |
 |---|---|
-| `elvs` | Quellcode des **Clients** (Windows-MSI/EXE, macOS) – Releases `elvs-<version>-<build>` |
-| `elvs-hbbs` | Quellcode unseres angepassten **Servers** (hbbs auf Basis von rustdesk-server) – Release `hbbs-elvs-…` |
-| `master` | unverändertes RustDesk (Upstream) |
+| `elvs` | Quellcode des **Programms** für Windows und Mac, Releases `elvs-<version>-<build>` |
+| `elvs-hbbs` | Quellcode unseres angepassten **Servers**, Release `hbbs-elvs-…` |
+| `master` | RustDesk ohne unsere Änderungen |
 
-## Was wir geändert haben (Auszug)
+## Was bei uns anders ist als bei RustDesk
 
-- Eigener Server fest eingestellt (ID-/Relay-Server und öffentlicher Server-Schlüssel), eigenes Branding „Elvs IT-Support“.
-- Verbindung immer in die Windows-Sitzung, in der der Kunde angemeldet ist (keine Abfrage „Konsole oder RDP“); optional „Unauffällig verbinden“ zur eigenen Sitzungswahl.
-- Ausweichverbindung über Port 443 (WebSocket), wenn die üblichen Ports gesperrt sind – Server-Seite im Branch `elvs-hbbs`.
-- Datenschutzmodus (schwarzer Bildschirm beim Kunden) dauerhaft aus – der Kunde sieht immer, was passiert.
-- Hinweis auf neue Versionen aus diesem Repository (es wird nichts automatisch installiert); deutsches Setup; Versionsnummer mit Build sichtbar.
-- Eigene Lizenz-/Datenschutzseite im Setup und eigene „Über“-Seite (mit RustDesk-Hinweis und Link auf diesen Quellcode).
-- **Techniker-Modus:** Ohne Freischaltung zeigt der Client nur die Kundenansicht. Freigeschaltet wird mit einem Code aus der
-  Authenticator-App des Technikers, geprüft von unserer eigenen Prüfstelle (Ordner `elvs/techniker`). Jede Antwort der
-  Prüfstelle ist digital unterschrieben und wird vom Client geprüft.
-- **Fernfreigabe:** Wartung ohne Klick beim Kunden, nur von freigeschalteten Techniker-Rechnern im eigenen Netz oder über VPN.
-  Der Kunde sieht die Verbindung trotzdem und kann jederzeit trennen.
-- **Einmalpasswort** beim Kunden immer sichtbar und jederzeit erneuerbar.
-- **Kundenliste** mit Gruppen, eigenen Notizen je Gerät und kurzen Einsatzberichten – nur im eigenen Netz oder über VPN.
-- Setup übernimmt beim Umstieg von RustDesk oder älteren Versionen die Geräte-ID und räumt alte Fernwartungs-Clients auf.
-- Aktuell auf Basis von **RustDesk 1.5.4**.
+- Das Programm verbindet sich nur mit unserem eigenen Server und heißt „Elvs IT-Support“.
+- Wer das Programm öffnet, sieht nur Logo, Nummer und Einmalpasswort. Alles andere ist für uns Techniker gesperrt und
+  lässt sich nur mit einem Code von unserem Handy freischalten.
+- Das Einmalpasswort ist immer sichtbar und lässt sich jederzeit erneuern. So kann jeder Kunde den Zugang selbst
+  beenden.
+- Der Bildschirm des Kunden wird nie schwarz geschaltet. Der Kunde sieht immer, was wir tun, und kann jederzeit trennen.
+- Vereinbarte Wartungen ohne Klick beim Kunden gehen nur von unseren eigenen Computern aus dem Büro oder über VPN.
+- Für uns Techniker gibt es eine Kundenliste mit Notizen und kurzen Berichten. Die liegt nur auf unserem Server und ist
+  von außen nicht erreichbar.
+- Die Installation ist auf Deutsch, übernimmt die gewohnte Nummer des Computers und räumt alte Fernwartungsprogramme weg.
+- Neue Versionen werden nicht von selbst installiert. Das Programm zeigt nur an, dass es eine gibt.
+- Aktuell bauen wir auf **RustDesk 1.5.4** auf.
 
-Alle Versionen mit ihren Änderungen stehen in [`elvs/AENDERUNGEN.md`](elvs/AENDERUNGEN.md); die Einzelheiten in der
-Commit-Historie der Branches.
+Was in welcher Version dazugekommen ist, steht in [`elvs/AENDERUNGEN.md`](elvs/AENDERUNGEN.md).
 
 ## Sicherheit
 
-Hier liegt nur Quellcode. **Keine Zugangsdaten, keine privaten Schlüssel, keine Kundendaten.** Der öffentliche
-Server-Schlüssel im Client ist zum Prüfen der Verbindung gedacht und darf öffentlich sein; der private Schlüssel
-des Servers liegt nur auf dem Server. Dasselbe gilt für die Prüfstelle: Im Code stehen nur öffentliche Schlüssel und
-Zertifikate, mit denen der Client Antworten prüft. Geheimnisse, Techniker-Zugänge, Notizen und Kundendaten liegen nur
-auf unserem Server und sind von außen nicht abrufbar. Sicherheitsprobleme bitte vertraulich an info@elvs.eu.
+Offen heißt bei uns nicht ungeschützt. Hier steht nur der Quellcode, also wie das Programm arbeitet. Passwörter,
+geheime Schlüssel, Zugänge und alles über unsere Kunden stehen hier nicht. Die liegen nur auf unserem eigenen Server.
+Was im Code steht, sind öffentliche Schlüssel, mit denen das Programm prüft, dass es wirklich mit uns spricht. Die
+dürfen öffentlich sein, damit kann niemand etwas anfangen.
+
+Wer eine Sicherheitslücke findet, schreibt uns bitte vertraulich an info@elvs.eu.
 
 ---
 
