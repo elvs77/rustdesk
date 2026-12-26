@@ -8,6 +8,12 @@ aber nicht. Die liegen nur bei uns, auf unserem eigenen Server.
 
 (Hinweis für uns: Der Text unter jeder neuen Version auf GitHub wird automatisch aus dieser Datei genommen.)
 
+## 16.8.3
+
+- War auf Ihrem Computer von früher noch ein festes Passwort für die Fernwartung eingestellt, löscht das Programm es
+  jetzt einmalig. Danach kommt damit niemand mehr auf Ihren Computer.
+- Für Sie ändert sich sonst nichts: Sie nennen uns wie gewohnt das Einmalpasswort oder klicken auf „Akzeptieren“.
+
 ## 16.8.2
 
 - Wenn wir uns mit Ihrem Computer verbinden, sehen wir oben gleich, welche Version des Programms bei Ihnen läuft. Ist sie
