@@ -26,14 +26,14 @@ Nur Python-Standardbibliothek. Start: python3 elvs_api.py --data /var/lib/elvs-a
 import argparse, hmac, ipaddress, json, os, re, secrets, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.2"
+VERSION = "1.3"
 SELBSTTEST = "/var/lib/elvs-selbsttest/ergebnis.json"
 FRIST_STUNDEN = 48  # nicht zugeordnete Geräte fallen nach 48 h ganz heraus
 MAX_BODY = 256 * 1024
 MAX_GERAETE = 5000
 MAX_VERBINDUNGEN = 30
 ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,40}$")
-TEXT_FELDER = ("hostname", "os", "cpu", "memory", "username", "version", "uuid")
+TEXT_FELDER = ("hostname", "os", "cpu", "memory", "username", "version", "uuid", "elvs_version")
 
 
 def jetzt():
@@ -221,7 +221,8 @@ class Handler(BaseHTTPRequestHandler):
         weg = "neu" if ueber_nginx(self) else "alt"
         if pfad == "/api/sysinfo_ver":
             # Version unserer Ablage: gleich = Client muss unveränderte Daten nicht neu schicken
-            return self.antwort(200, "1", "text/plain")
+            # 1.3: "2", damit alle Clients ihre Daten einmal neu schicken (neues Feld elvs_version)
+            return self.antwort(200, "2", "text/plain")
         v = self.body_json()
         gid = kurz((v or {}).get("id"), 60)
         if pfad in ("/api/heartbeat", "/api/sysinfo", "/api/audit/conn") and (v is None or not ID_RE.match(gid)):
