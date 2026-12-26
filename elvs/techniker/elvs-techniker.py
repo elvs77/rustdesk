@@ -278,19 +278,35 @@ def api_geraete():
         return json.loads(r.read().decode("utf-8")).get("geraete", [])
 
 
-def geraete_schluessel(g):
+def geteilte_uuids(roh):
+    """Geraete-Kennungen (UUID), die mehrere Rechner mit verschiedenem Namen melden,
+    z. B. nach einem Klon. Solche Rechner werden einzeln gefuehrt (26.12.2026)."""
+    namen = {}
+    for g in roh:
+        u = text(g.get("uuid"), 80)
+        h = text(g.get("hostname"), 80).lower()
+        if u and h:
+            namen.setdefault(u, set()).add(h)
+    return {u for u, n in namen.items() if len(n) > 1}
+
+
+def geraete_schluessel(g, geteilt=frozenset()):
     u = text(g.get("uuid"), 80)
-    return "u:" + u if u else "h:" + text(g.get("hostname"), 80).lower()
+    h = text(g.get("hostname"), 80).lower()
+    if u and h and u in geteilt:
+        return "u:%s|%s" % (u, h)
+    return "u:" + u if u else "h:" + h
 
 
 def kundenliste(roh, gruppen, jetzt, notizen=None):
     zuordnung = gruppen.get("zuordnung", {})
     notizen = notizen or {}
     zusammen = {}
+    geteilt = geteilte_uuids(roh)
     for g in roh:
         if not g.get("id"):
             continue
-        k = geraete_schluessel(g)
+        k = geraete_schluessel(g, geteilt)
         z = _zeit(g.get("zuletzt"))
         e = zusammen.get(k)
         if e is None or z > e["zuletzt"]:
@@ -298,6 +314,7 @@ def kundenliste(roh, gruppen, jetzt, notizen=None):
             zusammen[k] = e = {"schluessel": k, "id": str(g["id"]), "zuletzt": z,
                                "computer": text(g.get("hostname"), 80), "benutzer": text(g.get("username"), 60),
                                "os": text(g.get("os"), 80), "version": text(g.get("version"), 20),
+                               "elvs_version": text(g.get("elvs_version"), 20),
                                "ids": alte, "erstmals": _zeit(g.get("erstmals"))}
         e["ids"] = sorted(set(e["ids"]) | {str(g["id"])})
         ez = _zeit(g.get("erstmals"))
@@ -306,6 +323,9 @@ def kundenliste(roh, gruppen, jetzt, notizen=None):
     geraete = []
     for k, e in zusammen.items():
         z = zuordnung.get(k) or zuordnung.get("h:" + e["computer"].lower()) or {}
+        if not z and "|" in k:
+            # getrennter Rechner: Gruppe vom frueheren gemeinsamen Eintrag, Name nicht
+            z = {"gruppe": (zuordnung.get(k.split("|", 1)[0]) or {}).get("gruppe", "")}
         gruppe = z.get("gruppe") or ""
         if not gruppe and jetzt - e["zuletzt"] > OHNE_GRUPPE_TAGE * 86400:
             continue
@@ -350,7 +370,7 @@ def kunden(daten, ip):
 def gruppe_setzen(daten, ip):
     """Techniker ordnet ein Geraet einer Gruppe zu und/oder gibt ihm einen Anzeigenamen."""
     jetzt = int(time.time())
-    k = text(daten.get("schluessel"), 90)
+    k = text(daten.get("schluessel"), 170)
     if not (k.startswith("u:") or k.startswith("h:")) or len(k) < 3:
         return 400, {"ok": False, "fehler": "Geraet fehlt."}
     with LOCK:
@@ -396,7 +416,7 @@ def _geraet_zur_id(rustdesk_id):
     if not treffer:
         return "id:" + rid, rid
     g = max(treffer, key=lambda g: _zeit(g.get("zuletzt")))
-    k = geraete_schluessel(g)
+    k = geraete_schluessel(g, geteilte_uuids(roh))
     z = laden("gruppen.json").get("zuordnung", {}).get(k) or {}
     return k, z.get("name") or text(g.get("hostname"), 80) or rid
 
@@ -884,7 +904,8 @@ def cli_gruppe(computer, gruppe, name=None):
 
 def _cli_gruppe(roh, computer, gruppe, name):
     gruppen = laden("gruppen.json")
-    treffer = {geraete_schluessel(g) for g in roh if text(g.get("hostname"), 80).lower() == computer.lower()}
+    geteilt = geteilte_uuids(roh)
+    treffer = {geraete_schluessel(g, geteilt) for g in roh if text(g.get("hostname"), 80).lower() == computer.lower()}
     if not treffer:
         treffer = {"h:" + computer.lower()}
     for k in treffer:
