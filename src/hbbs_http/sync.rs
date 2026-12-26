@@ -146,6 +146,8 @@ async fn start_hbbs_sync_async() {
                     info_uploaded.last_uploaded.map(|x| x.elapsed() >= UPLOAD_SYSINFO_TIMEOUT).unwrap_or(true);
                 if need_upload {
                     v["version"] = json!(crate::VERSION);
+                    // elvs (16.8.2): own version for the customer list
+                    v["elvs_version"] = json!(crate::common::elvs_own_version_text());
                     v["id"] = json!(id);
                     v["uuid"] = json!(crate::encode64(hbb_common::get_uuid()));
                     let ab_name = Config::get_option(keys::OPTION_PRESET_ADDRESS_BOOK_NAME);

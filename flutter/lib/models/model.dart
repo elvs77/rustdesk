@@ -27,6 +27,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/models/desktop_render_texture.dart';
 import 'package:flutter_hbb/models/terminal_model.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
+import 'package:flutter_hbb/common/elvs_version.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
 import 'package:tuple/tuple.dart';
@@ -1494,6 +1495,11 @@ class FfiModel with ChangeNotifier {
           debugPrint('Failed to decode platformAdditions $e');
         }
       }
+    }
+    // elvs (16.8.2): Version des Kunden-Rechners fuer den Reiter
+    if (isDesktop && connType == ConnType.defaultConn) {
+      final ev = _pi.platformAdditions['elvs_version'];
+      elvsSetzePeerVersion(peerId, ev is String ? ev : '', _pi.version);
     }
 
     _pi.isSet.value = true;

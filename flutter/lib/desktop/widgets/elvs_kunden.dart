@@ -12,6 +12,7 @@ import '../../common.dart';
 import '../../consts.dart';
 import '../../common/formatter/id_formatter.dart';
 import '../../models/platform_model.dart';
+import '../../common/elvs_version.dart';
 
 class ElvsKundenView extends StatefulWidget {
   const ElvsKundenView({Key? key}) : super(key: key);
@@ -202,6 +203,8 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
     final online = g['online'] == true;
     final neu = g['neu'] == true;
     final name = (g['name'] ?? '').toString();
+    final ver = elvsPeerVersion((g['elvs_version'] ?? '').toString(),
+        (g['version'] ?? '').toString());
     final computer = (g['computer'] ?? '').toString();
     final benutzer = (g['benutzer'] ?? '').toString();
     final frueher = ((g['fruehere_ids'] as List?) ?? []).map((e) => e.toString());
@@ -252,6 +255,7 @@ class _ElvsKundenViewState extends State<ElvsKundenView> {
                             size: 14, color: Colors.amber.shade800),
                       ),
                     ),
+                  if (ver != null) elvsVersionChip(ver, fontSize: 9),
                   if (neu)
                     Container(
                       margin: const EdgeInsets.only(left: 5),

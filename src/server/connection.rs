@@ -2122,6 +2122,12 @@ impl Connection<'_> {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
 
+        // elvs (16.8.2): own version (e.g. "16.8.2") for the technician's tab
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        platform_additions.insert(
+            "elvs_version".into(),
+            json!(crate::common::elvs_own_version_text()),
+        );
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         if !platform_additions.is_empty() {
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());

@@ -8,6 +8,13 @@ aber nicht. Die liegen nur bei uns, auf unserem eigenen Server.
 
 (Hinweis für uns: Der Text unter jeder neuen Version auf GitHub wird automatisch aus dieser Datei genommen.)
 
+## 16.8.2
+
+- Wenn wir uns mit Ihrem Computer verbinden, sehen wir oben gleich, welche Version des Programms bei Ihnen läuft. Ist sie
+  älter, ist sie orange markiert. Aktualisiert wird trotzdem nichts von selbst: Das machen wir, wenn wir bei Ihnen sind.
+- Auch in unserer Kundenliste steht hinter jedem Computer die Version.
+- Computer, die aus derselben Windows-Kopie stammen, erscheinen in unserer Kundenliste jetzt einzeln und nicht mehr als einer.
+
 ## 16.8.1
 
 - Wir hatten RustDesk, den Hersteller des Programms, auf den wir aufbauen, auf eine Sicherheitslücke hingewiesen.
