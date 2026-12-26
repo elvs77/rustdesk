@@ -10,8 +10,11 @@ Steuerung der Clients.
 
 Datensparsam (1.1): Nur Geräte, die in der App einem Kunden oder als eigener Rechner
 zugeordnet sind (die App schickt ihre IDs mit POST /api/elvs/behalten), bleiben stehen.
-Alle anderen werden 48 Stunden nach ihrer ersten Meldung komplett gelöscht – samt
+Alle anderen werden 14 Tage nach ihrer ersten Meldung komplett gelöscht – samt
 Verbindungen. Meldet sich so ein Rechner danach wieder, beginnt er von vorn.
+
+Keine Internet-Adressen (1.4): Die IP-Adresse eines Geräts wird weder gespeichert noch
+weitergegeben. Adressen aus älteren Versionen werden beim Start aus geraete.json entfernt.
 
 Die Büro-App holt die Liste mit GET /api/elvs/geraete und dem Schlüssel aus der Datei
 token (Kopfzeile "Authorization: Bearer <token>"). Zuordnen zu Kunden passiert nur in
@@ -23,12 +26,12 @@ auch, wer noch den alten Client hat.
 
 Nur Python-Standardbibliothek. Start: python3 elvs_api.py --data /var/lib/elvs-api
 """
-import argparse, hmac, ipaddress, json, os, re, secrets, sys, threading, time
+import argparse, hmac, json, os, re, secrets, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.3"
+VERSION = "1.4"
 SELBSTTEST = "/var/lib/elvs-selbsttest/ergebnis.json"
-FRIST_STUNDEN = 48  # nicht zugeordnete Geräte fallen nach 48 h ganz heraus
+FRIST_STUNDEN = 14 * 24  # nicht zugeordnete Geräte fallen nach 14 Tagen ganz heraus (1.4, vorher 48 h)
 MAX_BODY = 256 * 1024
 MAX_GERAETE = 5000
 MAX_VERBINDUNGEN = 30
@@ -60,6 +63,9 @@ class Ablage:
                 self.behalten = set(d.get("behalten", []))
         except FileNotFoundError:
             self.geraete = {}
+        for g in self.geraete.values():  # 1.4: früher gespeicherte Internet-Adressen löschen
+            if g.pop("ip", None) is not None:
+                self.geaendert = True
         threading.Thread(target=self._schreiber, daemon=True).start()
 
     def _schreiber(self):
@@ -72,7 +78,7 @@ class Ablage:
             self.speichern()
 
     def aufraeumen(self, jetzt_ts=None):
-        """Nicht zugeordnete Geräte 48 h nach der ersten Meldung löschen."""
+        """Nicht zugeordnete Geräte nach Ablauf der Frist (ab erster Meldung) löschen."""
         grenze = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((jetzt_ts or time.time()) - FRIST_STUNDEN * 3600))
         with self.lock:
             weg = [i for i, g in self.geraete.items() if i not in self.behalten and g.get("erstmals", "") < grenze]
@@ -108,13 +114,12 @@ class Ablage:
             g = self.geraete[gid] = {"id": gid, "erstmals": jetzt()}
         return g
 
-    def melden(self, gid, ip, weg, felder=None, verbindung=None, sysinfo=False):
+    def melden(self, gid, weg, felder=None, verbindung=None, sysinfo=False):
         with self.lock:
             g = self.geraet(gid)
             if g is None:
                 return None
             g["zuletzt"] = jetzt()
-            g["ip"] = ip
             g["weg"] = weg  # "neu" = über nginx/https (elvs-Client), "alt" = direkt Port 21114 (Pro-Client)
             if felder:
                 for k in TEXT_FELDER:
@@ -132,16 +137,6 @@ class Ablage:
     def liste(self):
         with self.lock:
             return [dict(g, behalten=g["id"] in self.behalten) for g in self.geraete.values()]
-
-
-def client_ip(h):
-    for kopf in ("X-Real-IP", "X-Forwarded-For"):
-        roh = (h.headers.get(kopf) or "").split(",")[0].strip().lstrip("\\")
-        try:
-            return str(ipaddress.ip_address(roh))
-        except ValueError:
-            pass
-    return h.client_address[0]
 
 
 def ueber_nginx(h):
@@ -227,23 +222,22 @@ class Handler(BaseHTTPRequestHandler):
         gid = kurz((v or {}).get("id"), 60)
         if pfad in ("/api/heartbeat", "/api/sysinfo", "/api/audit/conn") and (v is None or not ID_RE.match(gid)):
             return self.antwort(400, '{"error":"Ungültige Meldung"}')
-        ip = client_ip(self)
         a = self.server.ablage
         if pfad == "/api/heartbeat":
             felder = {"version": v["ver"]} if isinstance(v.get("ver"), (int, str)) and not str(v.get("ver")).isdigit() else None
-            g = a.melden(gid, ip, weg, felder)
+            g = a.melden(gid, weg, felder)
             if g is None:
                 return self.antwort(200, "{}")
             # Noch keine Ausstattung bekannt: den Client bitten, sie zu schicken
             return self.antwort(200, '{"sysinfo":1}' if not g.get("sysinfo_am") else "{}")
         if pfad == "/api/sysinfo":
-            a.melden(gid, ip, weg, v, sysinfo=True)
+            a.melden(gid, weg, v, sysinfo=True)
             return self.antwort(200, "SYSINFO_UPDATED", "text/plain")
         if pfad == "/api/audit/conn":
             peer = v.get("peer")
             if isinstance(peer, list) and peer:
                 verb = {"zeit": jetzt(), "von_id": kurz(peer[0], 40), "von_name": kurz(peer[1] if len(peer) > 1 else "", 80), "art": kurz(v.get("type"), 10)}
-                a.melden(gid, ip, weg, verbindung=verb)
+                a.melden(gid, weg, verbindung=verb)
             return self.antwort(200, "", "text/plain")
         if pfad.startswith("/api/audit/"):
             return self.antwort(200, "", "text/plain")
